@@ -8,10 +8,13 @@ from typing import cast
 
 import click
 
+from ostorlab import auto_updater
 from ostorlab import configuration_manager
+from ostorlab.cli import console as cli_console
 from ostorlab.cli import types as cli_types
 
 logger = logging.getLogger("CLI")
+console = cli_console.Console()
 
 # Namespaces of oxo's own loggers. Raising every registered logger instead buries the output: SQLAlchemy echoes
 # each statement and PRAGMA at INFO, and the HTTP clients log a line per request.
@@ -28,6 +31,27 @@ def _set_loggers_level(level: int) -> None:
         if name.startswith(OXO_LOGGERS) is False:
             continue
         logging.getLogger(name).setLevel(level)
+
+
+def _update_and_restart() -> None:
+    """Update to the latest ostorlab version (oxo tool) on PyPI and restart it."""
+    updater = auto_updater.AutoUpdater()
+    if updater.is_running_in_official_docker_image() is True:
+        console.warning(
+            text="oxo runs in the ostorlab/oxo Docker image, auto update is skipped: pull the latest image instead."
+        )
+        return
+    latest_version = updater.get_available_update()
+    if latest_version is None:
+        return
+    console.info(text=f"Updating oxo to {latest_version}.")
+    if updater.install_version(target_version=latest_version) is False:
+        console.error(
+            text=f"Could not update oxo to {latest_version}, running the command on the current version."
+        )
+        return
+    console.success(text=f"oxo updated to {latest_version}, restarting the command.")
+    updater.restart()
 
 
 @click.group()
@@ -48,6 +72,11 @@ def _set_loggers_level(level: int) -> None:
     help="Path to GCP logging JSON credential file.",
     required=False,
 )
+@click.option(
+    "--auto-update/--no-auto-update",
+    help="Update oxo to the latest version on PyPI.",
+    default=False,
+)
 def rootcli(
     ctx: click.core.Context,
     proxy: str | None = None,
@@ -56,6 +85,7 @@ def rootcli(
     verbose: bool = False,
     api_key: str | None = None,
     gcp_logging_credential: str | None = None,
+    auto_update: bool = False,
 ) -> None:
     """Oxo is an open-source project to help automate security testing.\n
     Oxo standardizes interoperability between tools in a consistent, scalable, and performant way.
@@ -64,6 +94,7 @@ def rootcli(
     ctx.obj["proxy"] = proxy
     ctx.obj["tlsverify"] = tlsverify
     ctx.obj["api_key"] = api_key
+    ctx.obj["auto_update"] = auto_update
     # Configuration is a singleton class. One initiated with the provided API key, others will make use of it.
     conf_manager = configuration_manager.ConfigurationManager()
     conf_manager.api_key = api_key
@@ -73,6 +104,8 @@ def rootcli(
         _set_loggers_level(logging.INFO)
     if debug is True:
         _set_loggers_level(logging.DEBUG)
+    if auto_update is True:
+        _update_and_restart()
     if gcp_logging_credential is not None:
         try:
             import google.cloud.logging

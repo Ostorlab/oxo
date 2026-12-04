@@ -13,6 +13,7 @@ import httpx
 import tenacity
 from docker.models import services
 
+from ostorlab import auto_updater
 from ostorlab.apis import scan_update_state
 from ostorlab.apis import scanner_config
 from ostorlab.apis import scans_discover
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 WAIT_CHECK_MESSAGES = datetime.timedelta(seconds=5)
 UNIVERSE_LABEL = "ostorlab.universe"
+AUTO_UPDATE_INTERVAL = datetime.timedelta(hours=1)
 SCANNER_FETCH_ATTEMPTS = 3
 SCANNER_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=30)
 
@@ -61,8 +63,20 @@ class ScanHandler:
         snapshot_settings: definitions.SnapshotSettings | None = None,
         api_url: str | None = None,
         retry_wait: tenacity.wait.WaitBaseT | None = None,
+        auto_update: bool = False,
     ) -> None:
         self._state_reporter = state_reporter
+        self._auto_updater = auto_updater.AutoUpdater()
+        self._auto_update = auto_update
+        if (
+            auto_update is True
+            and self._auto_updater.is_running_in_official_docker_image() is True
+        ):
+            logger.warning(
+                "oxo runs in the ostorlab/oxo Docker image, auto update is disabled: pull the latest image instead."
+            )
+            self._auto_update = False
+        self._next_update_check = time.monotonic()
         self._api_url = api_url
         self._snapshot_settings = snapshot_settings
         self._scan_resource_requirements = scan_resource_requirements or {}
@@ -86,6 +100,12 @@ class ScanHandler:
 
         while True:
             running_universes = self._count_running_universes()
+            if (
+                self._auto_update is True
+                and time.monotonic() >= self._next_update_check
+            ):
+                self._update_if_idle(running_universes=running_universes)
+
             if running_universes > self._max_concurrent_scans:
                 logger.error(
                     "Host is running %s universe(s) over a limit of %s. Sleeping...",
@@ -126,6 +146,27 @@ class ScanHandler:
             if scan_id is None:
                 logger.warning("Trigger failed and rolled back. Sleeping...")
                 time.sleep(WAIT_CHECK_MESSAGES.seconds)
+
+    def _update_if_idle(self, running_universes: int) -> None:
+        """Update oxo and restart on the new version, only while no scan runs on the host."""
+        if running_universes > 0:
+            logger.debug(
+                "%s universe(s) running, postponing the oxo update.", running_universes
+            )
+            return
+
+        self._next_update_check = (
+            time.monotonic() + AUTO_UPDATE_INTERVAL.total_seconds()
+        )
+        latest_version = self._auto_updater.get_available_update()
+        if latest_version is None:
+            return
+        logger.info("Updating oxo to %s.", latest_version)
+        if self._auto_updater.install_version(target_version=latest_version) is False:
+            return
+        logger.info("oxo %s installed, restarting the scanner on it.", latest_version)
+        self.close()
+        self._auto_updater.restart()
 
     def _fetch_available_scans(
         self, runner: scanner_runner.ScannerAPIRunner
@@ -364,6 +405,7 @@ def start_scan_loop(
     snapshot_settings: definitions.SnapshotSettings | None = None,
     api_url: str | None = None,
     scanner_url: str | None = None,
+    auto_update: bool = False,
 ) -> None:
     """Fetching the scanner configuration and starting the API polling loop.
 
@@ -376,6 +418,7 @@ def start_scan_loop(
         snapshot_settings: Snapshot storage of the paused scans, None when scans cannot be paused or resumed.
         api_url: Ostorlab API GraphQL endpoint, None for the default one.
         scanner_url: Ostorlab scanner GraphQL endpoint, None for the default one.
+        auto_update: Whether to update to the latest ostorlab version (oxo tool) on PyPI.
     """
     logger.info("Fetching scanner configuration.")
     runner = authenticated_runner.AuthenticatedAPIRunner(
@@ -402,6 +445,7 @@ def start_scan_loop(
         max_concurrent_scans=max_concurrent_scans,
         snapshot_settings=snapshot_settings,
         api_url=api_url,
+        auto_update=auto_update,
     )
     try:
         scan_handler.handle_messages(runner=s_runner, api_key=api_key)

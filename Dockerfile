@@ -10,4 +10,5 @@ RUN pip install .[serve] --prefix=/install
 RUN pip install .[scanner] --prefix=/install
 FROM base
 COPY --from=builder /install /usr/local
+ENV OXO_DOCKER_IMAGE=true
 ENTRYPOINT ["ostorlab"]

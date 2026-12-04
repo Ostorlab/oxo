@@ -307,6 +307,7 @@ def scanner(
             snapshot_settings=snapshot_settings,
             api_url=api_url,
             scanner_url=scanner_url,
+            auto_update=ctx.obj.get("auto_update") is True,
         )
 
 
@@ -338,6 +339,7 @@ def start_scanner(
     snapshot_settings: definitions.SnapshotSettings | None = None,
     api_url: str | None = None,
     scanner_url: str | None = None,
+    auto_update: bool = False,
 ) -> None:
     """Run the API polling loop reserving and starting scans.
 
@@ -352,6 +354,7 @@ def start_scanner(
         snapshot_settings: Snapshot storage of the paused scans, None when scans cannot be paused or resumed.
         api_url: Ostorlab API GraphQL endpoint, None for the default one.
         scanner_url: Ostorlab scanner GraphQL endpoint, None for the default one.
+        auto_update: Whether to update to the latest ostorlab version (oxo tool) on PyPI.
     """
     _configure_file_logging(log_file, log_level)
     _configure_gcp_logging(gcp_logging_credential, scanner_id)
@@ -374,4 +377,5 @@ def start_scanner(
         snapshot_settings=snapshot_settings,
         api_url=api_url,
         scanner_url=scanner_url,
+        auto_update=auto_update,
     )
