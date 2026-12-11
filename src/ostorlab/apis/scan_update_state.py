@@ -23,6 +23,7 @@ class ScanUpdateStateAPIRequest(request.APIRequest):
 
     @property
     def query(self) -> str:
+        """The updateScan mutation, selecting the scan's agent group and assets when full details are requested."""
         if self._full_details is True:
             return """
             mutation UpdateScanState($scanId: Int!, $progress: String!, $scannerId: String) {
@@ -49,6 +50,11 @@ class ScanUpdateStateAPIRequest(request.APIRequest):
                     ... on IosTestflightAssetType { applicationUrl appName }
                     ... on AndroidAabAssetType { path contentUrl }
                     ... on IosIpaAssetType { path contentUrl }
+                    ... on LinuxElfAssetType { path contentUrl }
+                    ... on LinuxDebAssetType { path contentUrl }
+                    ... on LinuxRpmAssetType { path contentUrl }
+                    ... on WindowsPeAssetType { path contentUrl }
+                    ... on WindowsMsiAssetType { path contentUrl }
                     ... on SourceCodeAssetType { path contentUrl language }
                     ... on FileAssetType { path contentUrl }
                     ... on TicketAssetType {

@@ -35,11 +35,16 @@ from ostorlab.assets import ios_testflight
 from ostorlab.assets import ipv4
 from ostorlab.assets import ipv6
 from ostorlab.assets import link as link_asset
+from ostorlab.assets import linux_deb
+from ostorlab.assets import linux_elf
+from ostorlab.assets import linux_rpm
 from ostorlab.assets import multi_asset as multi_asset_asset
 from ostorlab.assets import repository as repository_asset
 from ostorlab.assets import repository_archive as repository_archive_asset
 from ostorlab.assets import risk as risk_asset
 from ostorlab.assets import ticket as ticket_asset
+from ostorlab.assets import windows_msi
+from ostorlab.assets import windows_pe
 from ostorlab.cli import agent_fetcher
 from ostorlab.cli import install_agent
 from ostorlab.runtimes import definitions
@@ -361,6 +366,46 @@ def _extract_assets(asset_data: Optional[dict[str, Any]]) -> list[asset.Asset]:
     elif typename == "AndroidApkAssetType":
         return [
             android_apk.AndroidApk(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+    elif typename == "LinuxElfAssetType":
+        return [
+            linux_elf.LinuxElf(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+    elif typename == "LinuxDebAssetType":
+        return [
+            linux_deb.LinuxDeb(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+    elif typename == "LinuxRpmAssetType":
+        return [
+            linux_rpm.LinuxRpm(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+    elif typename == "WindowsPeAssetType":
+        return [
+            windows_pe.WindowsPe(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+    elif typename == "WindowsMsiAssetType":
+        return [
+            windows_msi.WindowsMsi(
                 content=kwargs.get("content"),
                 path=kwargs.get("path"),
                 content_url=kwargs.get("contentUrl"),
