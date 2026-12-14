@@ -69,3 +69,37 @@ def testSerialize_whenSourceMissing_shouldRaiseEncodeError() -> None:
             "v3.report.reputation",
             {"domain_name": {"name": "example.com"}, "listed": True},
         ).SerializeToString()
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def testSerialize_whenAsnVerdict_shouldSetTheAsnAsset(listed: bool) -> None:
+    raw = serializer.serialize(
+        "v3.report.reputation",
+        {"asn": "AS64496", "source": "spamhaus_asn_drop", "listed": listed},
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.report.reputation", raw)
+
+    assert isinstance(message, reputation_pb2.Message)
+    assert message.WhichOneof("asset") == "asn"
+    assert message.asn == "AS64496"
+    assert message.source == "spamhaus_asn_drop"
+    assert message.HasField("listed") is True
+    assert message.listed is listed
+
+
+def testSerialize_whenIpVerdict_shouldLeaveTheAsnUnset() -> None:
+    raw = serializer.serialize(
+        "v3.report.reputation",
+        {
+            "ipv4": {"host": "192.0.2.1", "version": 4},
+            "source": "abuseipdb",
+            "listed": True,
+        },
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.report.reputation", raw)
+
+    assert isinstance(message, reputation_pb2.Message)
+    assert message.HasField("asn") is False
+    assert message.WhichOneof("asset") == "ipv4"
