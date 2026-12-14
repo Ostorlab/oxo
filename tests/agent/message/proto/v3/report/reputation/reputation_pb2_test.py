@@ -75,14 +75,14 @@ def testSerialize_whenSourceMissing_shouldRaiseEncodeError() -> None:
 def testSerialize_whenAsnVerdict_shouldSetTheAsnAsset(listed: bool) -> None:
     raw = serializer.serialize(
         "v3.report.reputation",
-        {"asn": "AS64496", "source": "spamhaus_asn_drop", "listed": listed},
+        {"asn": {"asn": "AS64496"}, "source": "spamhaus_asn_drop", "listed": listed},
     ).SerializeToString()
 
     message = serializer.deserialize("v3.report.reputation", raw)
 
     assert isinstance(message, reputation_pb2.Message)
     assert message.WhichOneof("asset") == "asn"
-    assert message.asn == "AS64496"
+    assert message.asn.asn == "AS64496"
     assert message.source == "spamhaus_asn_drop"
     assert message.HasField("listed") is True
     assert message.listed is listed

@@ -1,5 +1,6 @@
 syntax = "proto2";
 
+import 'ostorlab/agent/message/proto/v3/asset/asn/asn.proto';
 import 'ostorlab/agent/message/proto/v3/asset/domain_name/domain_name.proto';
 import 'ostorlab/agent/message/proto/v3/asset/ip/v4/v4.proto';
 import 'ostorlab/agent/message/proto/v3/asset/ip/v6/v6.proto';
@@ -15,7 +16,7 @@ message Message {
     ostorlab.agent.message.proto.v3.asset.ip.v6.Message ipv6 = 3;
     ostorlab.agent.message.proto.v3.asset.link.Message link = 4;
     // The autonomous system number, for example AS64496.
-    string asn = 8;
+    ostorlab.agent.message.proto.v3.asset.asn.Message asn = 8;
   }
   // The source of the verdict, for example google_safe_browsing.
   required string source = 5;

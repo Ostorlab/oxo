@@ -22,19 +22,20 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
+from ostorlab.agent.message.proto.v3.asset.asn import asn_pb2 as ostorlab_dot_agent_dot_message_dot_proto_dot_v3_dot_asset_dot_asn_dot_asn__pb2
 from ostorlab.agent.message.proto.v3.asset.domain_name import domain_name_pb2 as ostorlab_dot_agent_dot_message_dot_proto_dot_v3_dot_asset_dot_domain__name_dot_domain__name__pb2
 from ostorlab.agent.message.proto.v3.asset.ip.v4 import v4_pb2 as ostorlab_dot_agent_dot_message_dot_proto_dot_v3_dot_asset_dot_ip_dot_v4_dot_v4__pb2
 from ostorlab.agent.message.proto.v3.asset.ip.v6 import v6_pb2 as ostorlab_dot_agent_dot_message_dot_proto_dot_v3_dot_asset_dot_ip_dot_v6_dot_v6__pb2
 from ostorlab.agent.message.proto.v3.asset.link import link_pb2 as ostorlab_dot_agent_dot_message_dot_proto_dot_v3_dot_asset_dot_link_dot_link__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\nBostorlab/agent/message/proto/v3/report/reputation/reputation.proto\x12\x31ostorlab.agent.message.proto.v3.report.reputation\x1a\x43ostorlab/agent/message/proto/v3/asset/domain_name/domain_name.proto\x1a\x34ostorlab/agent/message/proto/v3/asset/ip/v4/v4.proto\x1a\x34ostorlab/agent/message/proto/v3/asset/ip/v6/v6.proto\x1a\x35ostorlab/agent/message/proto/v3/asset/link/link.proto\"\xf9\x02\n\x07Message\x12Q\n\x0b\x64omain_name\x18\x01 \x01(\x0b\x32:.ostorlab.agent.message.proto.v3.asset.domain_name.MessageH\x00\x12\x44\n\x04ipv4\x18\x02 \x01(\x0b\x32\x34.ostorlab.agent.message.proto.v3.asset.ip.v4.MessageH\x00\x12\x44\n\x04ipv6\x18\x03 \x01(\x0b\x32\x34.ostorlab.agent.message.proto.v3.asset.ip.v6.MessageH\x00\x12\x43\n\x04link\x18\x04 \x01(\x0b\x32\x33.ostorlab.agent.message.proto.v3.asset.link.MessageH\x00\x12\r\n\x03\x61sn\x18\x08 \x01(\tH\x00\x12\x0e\n\x06source\x18\x05 \x02(\t\x12\x0e\n\x06listed\x18\x06 \x02(\x08\x12\x12\n\ncategories\x18\x07 \x03(\tB\x07\n\x05\x61sset')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\nBostorlab/agent/message/proto/v3/report/reputation/reputation.proto\x12\x31ostorlab.agent.message.proto.v3.report.reputation\x1a\x33ostorlab/agent/message/proto/v3/asset/asn/asn.proto\x1a\x43ostorlab/agent/message/proto/v3/asset/domain_name/domain_name.proto\x1a\x34ostorlab/agent/message/proto/v3/asset/ip/v4/v4.proto\x1a\x34ostorlab/agent/message/proto/v3/asset/ip/v6/v6.proto\x1a\x35ostorlab/agent/message/proto/v3/asset/link/link.proto\"\xad\x03\n\x07Message\x12Q\n\x0b\x64omain_name\x18\x01 \x01(\x0b\x32:.ostorlab.agent.message.proto.v3.asset.domain_name.MessageH\x00\x12\x44\n\x04ipv4\x18\x02 \x01(\x0b\x32\x34.ostorlab.agent.message.proto.v3.asset.ip.v4.MessageH\x00\x12\x44\n\x04ipv6\x18\x03 \x01(\x0b\x32\x34.ostorlab.agent.message.proto.v3.asset.ip.v6.MessageH\x00\x12\x43\n\x04link\x18\x04 \x01(\x0b\x32\x33.ostorlab.agent.message.proto.v3.asset.link.MessageH\x00\x12\x41\n\x03\x61sn\x18\x08 \x01(\x0b\x32\x32.ostorlab.agent.message.proto.v3.asset.asn.MessageH\x00\x12\x0e\n\x06source\x18\x05 \x02(\t\x12\x0e\n\x06listed\x18\x06 \x02(\x08\x12\x12\n\ncategories\x18\x07 \x03(\tB\x07\n\x05\x61sset')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ostorlab.agent.message.proto.v3.report.reputation.reputation_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_MESSAGE']._serialized_start=354
-  _globals['_MESSAGE']._serialized_end=731
+  _globals['_MESSAGE']._serialized_start=407
+  _globals['_MESSAGE']._serialized_end=836
 # @@protoc_insertion_point(module_scope)
