@@ -11,4 +11,11 @@ message Message {
   optional string state = 7;
   optional string service = 8;
   optional string banner = 9;
+
+  message Detail {
+    optional string script = 1;
+    optional string output = 2;
+  }
+
+  repeated Detail details = 10;
 }

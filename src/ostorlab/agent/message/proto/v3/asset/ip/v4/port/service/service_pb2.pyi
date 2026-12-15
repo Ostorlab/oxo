@@ -3,8 +3,10 @@
 isort:skip_file
 """
 
+from collections import abc as _abc
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
+from google.protobuf.internal import containers as _containers
 import builtins as _builtins
 import sys
 import typing as _typing
@@ -20,6 +22,26 @@ DESCRIPTOR: _descriptor.FileDescriptor
 class Message(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
+    @_typing.final
+    class Detail(_message.Message):
+        DESCRIPTOR: _descriptor.Descriptor
+
+        SCRIPT_FIELD_NUMBER: _builtins.int
+        OUTPUT_FIELD_NUMBER: _builtins.int
+        script: _builtins.str
+        output: _builtins.str
+        def __init__(
+            self,
+            *,
+            script: _builtins.str | None = ...,
+            output: _builtins.str | None = ...,
+        ) -> None: ...
+        _HasFieldArgType: _TypeAlias = _typing.Literal["output", b"output", "script", b"script"]  # noqa: Y015
+        def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+        _ClearFieldArgType: _TypeAlias = _typing.Literal["output", b"output", "script", b"script"]  # noqa: Y015
+        def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+        def WhichOneof(self, oneof_group: _Never) -> None: ...
+
     HOST_FIELD_NUMBER: _builtins.int
     MASK_FIELD_NUMBER: _builtins.int
     VERSION_FIELD_NUMBER: _builtins.int
@@ -28,6 +50,7 @@ class Message(_message.Message):
     STATE_FIELD_NUMBER: _builtins.int
     SERVICE_FIELD_NUMBER: _builtins.int
     BANNER_FIELD_NUMBER: _builtins.int
+    DETAILS_FIELD_NUMBER: _builtins.int
     host: _builtins.str
     mask: _builtins.str
     version: _builtins.int
@@ -36,6 +59,8 @@ class Message(_message.Message):
     state: _builtins.str
     service: _builtins.str
     banner: _builtins.str
+    @_builtins.property
+    def details(self) -> _containers.RepeatedCompositeFieldContainer[Global___Message.Detail]: ...
     def __init__(
         self,
         *,
@@ -47,10 +72,11 @@ class Message(_message.Message):
         state: _builtins.str | None = ...,
         service: _builtins.str | None = ...,
         banner: _builtins.str | None = ...,
+        details: _abc.Iterable[Global___Message.Detail] | None = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["banner", b"banner", "host", b"host", "mask", b"mask", "port", b"port", "protocol", b"protocol", "service", b"service", "state", b"state", "version", b"version"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["banner", b"banner", "host", b"host", "mask", b"mask", "port", b"port", "protocol", b"protocol", "service", b"service", "state", b"state", "version", b"version"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["banner", b"banner", "details", b"details", "host", b"host", "mask", b"mask", "port", b"port", "protocol", b"protocol", "service", b"service", "state", b"state", "version", b"version"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

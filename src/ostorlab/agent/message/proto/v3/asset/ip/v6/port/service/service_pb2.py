@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\nFostorlab/agent/message/proto/v3/asset/ip/v6/port/service/service.proto\x12\x38ostorlab.agent.message.proto.v3.asset.ip.v6.port.service\"\x89\x01\n\x07Message\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04mask\x18\x02 \x01(\t\x12\x12\n\x07version\x18\x03 \x01(\x05:\x01\x36\x12\x0c\n\x04port\x18\x05 \x01(\r\x12\x10\n\x08protocol\x18\x06 \x01(\t\x12\r\n\x05state\x18\x07 \x01(\t\x12\x0f\n\x07service\x18\x08 \x01(\t\x12\x0e\n\x06\x62\x61nner\x18\t \x01(\t')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\nFostorlab/agent/message/proto/v3/asset/ip/v6/port/service/service.proto\x12\x38ostorlab.agent.message.proto.v3.asset.ip.v6.port.service\"\x8e\x02\n\x07Message\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04mask\x18\x02 \x01(\t\x12\x12\n\x07version\x18\x03 \x01(\x05:\x01\x36\x12\x0c\n\x04port\x18\x05 \x01(\r\x12\x10\n\x08protocol\x18\x06 \x01(\t\x12\r\n\x05state\x18\x07 \x01(\t\x12\x0f\n\x07service\x18\x08 \x01(\t\x12\x0e\n\x06\x62\x61nner\x18\t \x01(\t\x12Y\n\x07\x64\x65tails\x18\n \x03(\x0b\x32H.ostorlab.agent.message.proto.v3.asset.ip.v6.port.service.Message.Detail\x1a(\n\x06\x44\x65tail\x12\x0e\n\x06script\x18\x01 \x01(\t\x12\x0e\n\x06output\x18\x02 \x01(\t')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,5 +32,7 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ostorlab.agent.message.prot
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_MESSAGE']._serialized_start=133
-  _globals['_MESSAGE']._serialized_end=270
+  _globals['_MESSAGE']._serialized_end=403
+  _globals['_MESSAGE_DETAIL']._serialized_start=363
+  _globals['_MESSAGE_DETAIL']._serialized_end=403
 # @@protoc_insertion_point(module_scope)
