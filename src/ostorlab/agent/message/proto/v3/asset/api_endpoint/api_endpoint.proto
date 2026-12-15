@@ -1,0 +1,19 @@
+syntax = "proto2";
+
+package ostorlab.agent.message.proto.v3.asset.api_endpoint;
+
+// One API operation found in an API schema (OpenAPI, GraphQL, WSDL, Postman, RAML).
+message Message {
+  // The API technology: rest, graphql or soap.
+  optional string technology = 1;
+  // The HTTP method, like GET or POST.
+  optional string method = 2;
+  // The full URL with the path template kept, like https://api.example.com/users/{username}.
+  optional string url = 3;
+  // The operation name: the GraphQL field, the OpenAPI operationId or the WSDL operation.
+  optional string function_name = 4;
+  // The JSON-encoded schema of the request body.
+  optional bytes request_schema = 5;
+  // The JSON-encoded schema of the response.
+  optional bytes response_schema = 6;
+}
