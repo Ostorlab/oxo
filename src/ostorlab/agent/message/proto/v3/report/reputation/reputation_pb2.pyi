@@ -7,6 +7,7 @@ from collections import abc as _abc
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from google.protobuf.internal import containers as _containers
+from ostorlab.agent.message.proto.v3.asset.asn import asn_pb2 as _asn_pb2
 from ostorlab.agent.message.proto.v3.asset.domain_name import domain_name_pb2 as _domain_name_pb2
 from ostorlab.agent.message.proto.v3.asset.ip.v4 import v4_pb2 as _v4_pb2
 from ostorlab.agent.message.proto.v3.asset.ip.v6 import v6_pb2 as _v6_pb2
@@ -32,6 +33,7 @@ class Message(_message.Message):
     IPV4_FIELD_NUMBER: _builtins.int
     IPV6_FIELD_NUMBER: _builtins.int
     LINK_FIELD_NUMBER: _builtins.int
+    ASN_FIELD_NUMBER: _builtins.int
     SOURCE_FIELD_NUMBER: _builtins.int
     LISTED_FIELD_NUMBER: _builtins.int
     CATEGORIES_FIELD_NUMBER: _builtins.int
@@ -48,6 +50,10 @@ class Message(_message.Message):
     @_builtins.property
     def link(self) -> _link_pb2.Message: ...
     @_builtins.property
+    def asn(self) -> _asn_pb2.Message:
+        """The autonomous system number, for example AS64496."""
+
+    @_builtins.property
     def categories(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
         """The source's own labels for the listing, for example SOCIAL_ENGINEERING."""
 
@@ -58,15 +64,16 @@ class Message(_message.Message):
         ipv4: _v4_pb2.Message | None = ...,
         ipv6: _v6_pb2.Message | None = ...,
         link: _link_pb2.Message | None = ...,
+        asn: _asn_pb2.Message | None = ...,
         source: _builtins.str | None = ...,
         listed: _builtins.bool | None = ...,
         categories: _abc.Iterable[_builtins.str] | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["asset", b"asset", "domain_name", b"domain_name", "ipv4", b"ipv4", "ipv6", b"ipv6", "link", b"link", "listed", b"listed", "source", b"source"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["asn", b"asn", "asset", b"asset", "domain_name", b"domain_name", "ipv4", b"ipv4", "ipv6", b"ipv6", "link", b"link", "listed", b"listed", "source", b"source"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["asset", b"asset", "categories", b"categories", "domain_name", b"domain_name", "ipv4", b"ipv4", "ipv6", b"ipv6", "link", b"link", "listed", b"listed", "source", b"source"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["asn", b"asn", "asset", b"asset", "categories", b"categories", "domain_name", b"domain_name", "ipv4", b"ipv4", "ipv6", b"ipv6", "link", b"link", "listed", b"listed", "source", b"source"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    _WhichOneofReturnType_asset: _TypeAlias = _typing.Literal["domain_name", "ipv4", "ipv6", "link"]  # noqa: Y015
+    _WhichOneofReturnType_asset: _TypeAlias = _typing.Literal["domain_name", "ipv4", "ipv6", "link", "asn"]  # noqa: Y015
     _WhichOneofArgType_asset: _TypeAlias = _typing.Literal["asset", b"asset"]  # noqa: Y015
     def WhichOneof(self, oneof_group: _WhichOneofArgType_asset) -> _WhichOneofReturnType_asset | None: ...
 
