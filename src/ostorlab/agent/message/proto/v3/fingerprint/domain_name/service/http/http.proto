@@ -16,6 +16,13 @@ message Cookie {
   optional string same_site = 7;
 }
 
+// A host the page sent requests to, with the kinds of resources it loaded from it.
+message ContactedHost {
+  optional string host = 1;
+  // Lowercase kinds of resources loaded from the host: script, image, stylesheet, font, xhr, iframe or other.
+  repeated string resource_types = 2;
+}
+
 // The HTTP traffic of a website's page while the browser loaded it.
 message Message {
   optional string name = 1;
@@ -31,4 +38,6 @@ message Message {
   repeated string contacted_hosts = 7;
   // The cookies the browser holds after the page loaded, the ones other websites set included.
   repeated Cookie cookies = 8;
+  // The hosts the page sent requests to, each with the resource types loaded from it.
+  repeated ContactedHost contacted_host_types = 9;
 }

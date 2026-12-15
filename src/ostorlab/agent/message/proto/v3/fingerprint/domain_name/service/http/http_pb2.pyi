@@ -61,6 +61,33 @@ class Cookie(_message.Message):
 Global___Cookie: _TypeAlias = Cookie  # noqa: Y015
 
 @_typing.final
+class ContactedHost(_message.Message):
+    """A host the page sent requests to, with the kinds of resources it loaded from it."""
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    HOST_FIELD_NUMBER: _builtins.int
+    RESOURCE_TYPES_FIELD_NUMBER: _builtins.int
+    host: _builtins.str
+    @_builtins.property
+    def resource_types(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
+        """Lowercase kinds of resources loaded from the host: script, image, stylesheet, font, xhr, iframe or other."""
+
+    def __init__(
+        self,
+        *,
+        host: _builtins.str | None = ...,
+        resource_types: _abc.Iterable[_builtins.str] | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["host", b"host"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["host", b"host", "resource_types", b"resource_types"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___ContactedHost: _TypeAlias = ContactedHost  # noqa: Y015
+
+@_typing.final
 class Message(_message.Message):
     """The HTTP traffic of a website's page while the browser loaded it."""
 
@@ -74,6 +101,7 @@ class Message(_message.Message):
     TRANSFERRED_BYTES_FIELD_NUMBER: _builtins.int
     CONTACTED_HOSTS_FIELD_NUMBER: _builtins.int
     COOKIES_FIELD_NUMBER: _builtins.int
+    CONTACTED_HOST_TYPES_FIELD_NUMBER: _builtins.int
     name: _builtins.str
     port: _builtins.int
     schema: _builtins.str
@@ -91,6 +119,10 @@ class Message(_message.Message):
     def cookies(self) -> _containers.RepeatedCompositeFieldContainer[Global___Cookie]:
         """The cookies the browser holds after the page loaded, the ones other websites set included."""
 
+    @_builtins.property
+    def contacted_host_types(self) -> _containers.RepeatedCompositeFieldContainer[Global___ContactedHost]:
+        """The hosts the page sent requests to, each with the resource types loaded from it."""
+
     def __init__(
         self,
         *,
@@ -102,10 +134,11 @@ class Message(_message.Message):
         transferred_bytes: _builtins.int | None = ...,
         contacted_hosts: _abc.Iterable[_builtins.str] | None = ...,
         cookies: _abc.Iterable[Global___Cookie] | None = ...,
+        contacted_host_types: _abc.Iterable[Global___ContactedHost] | None = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["name", b"name", "port", b"port", "request_count", b"request_count", "schema", b"schema", "transferred_bytes", b"transferred_bytes", "url", b"url"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["contacted_hosts", b"contacted_hosts", "cookies", b"cookies", "name", b"name", "port", b"port", "request_count", b"request_count", "schema", b"schema", "transferred_bytes", b"transferred_bytes", "url", b"url"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["contacted_host_types", b"contacted_host_types", "contacted_hosts", b"contacted_hosts", "cookies", b"cookies", "name", b"name", "port", b"port", "request_count", b"request_count", "schema", b"schema", "transferred_bytes", b"transferred_bytes", "url", b"url"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
