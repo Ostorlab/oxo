@@ -136,7 +136,6 @@ class CloudRuntime(runtime.Runtime[int]):
                 agent_group_id = self._create_agent_group(
                     api_runner, name, description, agents
                 )
-                console.info("Creating scan")
                 self._create_scan(api_runner, asset_id, agent_group_id, title)
 
             console.success("Scan created successfully.")
