@@ -17,4 +17,6 @@ message Message {
   optional string period_from = 9;
   // When it ends, as an ISO 8601 date and time in UTC: the libraries of the archived page cover the period; absent: no period is claimed.
   optional string period_to = 10;
+  // CPE 2.3 name of the detected library, when the producer knows it.
+  optional string cpe = 11;
 }

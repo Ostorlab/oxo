@@ -13,5 +13,7 @@ message Message {
   optional string library_name = 8;
   optional string library_version = 9;
   optional string detail = 10;
+  // CPE 2.3 name of the detected library, when the producer knows it.
+  optional string cpe = 11;
 
 }

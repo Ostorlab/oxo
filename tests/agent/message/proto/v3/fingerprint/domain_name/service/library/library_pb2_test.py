@@ -46,3 +46,35 @@ def testSerialize_whenDetectedDuringTheScan_shouldKeepArchiveFieldsUnset() -> No
     assert message.HasField("captured_at") is False
     assert message.HasField("period_from") is False
     assert message.HasField("period_to") is False
+
+
+def testSerialize_whenCpeIsSet_shouldSerializeAndDeserializeCorrectly() -> None:
+    raw = serializer.serialize(
+        "v3.fingerprint.domain_name.service.library",
+        {
+            "name": "example.com",
+            "port": 443,
+            "library_name": "nginx",
+            "library_version": "1.18.0",
+            "cpe": "cpe:2.3:a:nginx:nginx:1.18.0:*:*:*:*:*:*:*",
+        },
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.fingerprint.domain_name.service.library", raw)
+
+    assert isinstance(message, library_pb2.Message)
+    assert message.cpe == "cpe:2.3:a:nginx:nginx:1.18.0:*:*:*:*:*:*:*"
+    assert message.library_name == "nginx"
+    assert message.library_version == "1.18.0"
+
+
+def testSerialize_whenCpeIsAbsent_shouldKeepCpeUnset() -> None:
+    raw = serializer.serialize(
+        "v3.fingerprint.domain_name.service.library",
+        {"name": "example.com", "library_name": "nginx"},
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.fingerprint.domain_name.service.library", raw)
+
+    assert isinstance(message, library_pb2.Message)
+    assert message.HasField("cpe") is False
