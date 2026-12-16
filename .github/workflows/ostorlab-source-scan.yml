@@ -2,13 +2,14 @@ name: Ostorlab source code scan
 
 on:
   pull_request:
-    types: [opened]
+    types: [opened, labeled]
 permissions:
   contents: read
 jobs:
   ostorlab_source_code_scan:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    if: (github.event.action == 'opened' || github.event.label.name == 'ostorlab-scan') && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     name: Ostorlab source code scan
     steps:
       - name: Launch Ostorlab source code scan
