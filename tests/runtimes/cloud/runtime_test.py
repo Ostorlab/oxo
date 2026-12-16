@@ -1,16 +1,70 @@
 """Unittest for cloud runtime."""
 
 import io
+import json
 import typing
+from urllib import parse
 
 import pytest
 import pytest_httpx
+import ubjson
 from pytest_mock import plugin
 
 from ostorlab.apis import request
 from ostorlab.apis.runners import authenticated_runner
+from ostorlab.assets import ipv4
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.cloud import runtime as cloud_runtime
+
+_AGENT_GROUP_YAML = """
+    kind: "AgentGroup"
+    name: "big_fuzzing"
+    description: "Fuzz big bytes"
+    agents:
+      - key: "agent/ostorlab/BigFuzzer"
+        args:
+          - name: "color"
+            type: "string"
+            value: "red"
+          - name: "id"
+            type: "number"
+            value: 100
+          - name: "is_hidden"
+            type: "boolean"
+            value: True
+          - name: "urls"
+            type: "array"
+            value:
+                - "url1"
+                - "url2"
+"""
+
+_UNKNOWN_SCAN_FROM_DEFINITION_RESPONSE = {
+    "errors": [
+        {
+            "message": 'Unknown type "AgentGroupDefinitionScanInputType". Perhaps you '
+            'meant "AgentScanInputType"?'
+        },
+        {
+            "message": 'Cannot query field "createScanFromAgentGroupDefinition" on '
+            'type "Mutations".'
+        },
+    ],
+    "data": None,
+}
+
+_CREATE_AGENT_SCAN_RESPONSE = {"data": {"createAgentScan": {"scan": {"id": "1"}}}}
+
+
+def _add_graphql_responses(
+    httpx_mock: pytest_httpx.HTTPXMock, responses: list[dict[str, typing.Any]]
+) -> None:
+    for response in responses:
+        httpx_mock.add_response(
+            method="POST",
+            url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
+            json=response,
+        )
 
 
 class MockCreateAgentGroupAPIRequest(request.APIRequest):
@@ -99,12 +153,22 @@ def testRuntimeScanStop_whenScanIdIsValid_RemovesScanService(
     httpx_mock.add_response(
         method="POST",
         url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
+        json=data_create_asset,
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
+        json=_UNKNOWN_SCAN_FROM_DEFINITION_RESPONSE,
+    )
+    httpx_mock.add_response(
+        method="POST",
+        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
         json=data_create_agent_group,
     )
     httpx_mock.add_response(
         method="POST",
         url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
-        json=data_create_asset,
+        json=_CREATE_AGENT_SCAN_RESPONSE,
     )
 
     agent_group = definitions.AgentGroupDefinition.from_yaml(valid_yaml_def)
@@ -118,7 +182,7 @@ def testRuntimeScanStop_whenScanIdIsValid_RemovesScanService(
     )
 
     history = httpx_mock.get_requests()
-    assert len(history) == 4
+    assert len(history) == 5
     assert mock_agent_group.call_args[0][2][0]["args"][0]["value"] == b"red"
     assert mock_agent_group.call_args[0][2][0]["args"][1]["value"] == b"100"
     assert mock_agent_group.call_args[0][2][0]["args"][2]["value"] == b"true"
@@ -268,3 +332,142 @@ def testRuntimeStop_whenApiUrlSet_sendsRequestToConfiguredEndpoint(
     assert [str(r.url) for r in httpx_mock.get_requests()] == [
         "https://re.example.com/apis/graphql"
     ]
+
+
+def testCloudRuntimeScan_whenApiCreatesScansFromDefinitions_sendsTheDefinitionWithoutAnAgentGroup(
+    httpx_mock: pytest_httpx.HTTPXMock,
+    data_list_agent: dict[str, typing.Any],
+    data_create_asset: dict[str, typing.Any],
+) -> None:
+    _add_graphql_responses(
+        httpx_mock,
+        [
+            data_list_agent,
+            data_create_asset,
+            {"data": {"createScanFromAgentGroupDefinition": {"scan": {"id": "1"}}}},
+        ],
+    )
+    agent_group = definitions.AgentGroupDefinition.from_yaml(
+        io.StringIO(_AGENT_GROUP_YAML)
+    )
+
+    cloud_runtime.CloudRuntime().scan(
+        title="Cloud scan",
+        agent_group_definition=agent_group,
+        assets=[ipv4.IPv4(host="8.8.8.8")],
+    )
+
+    requests = httpx_mock.get_requests()
+    assert len(requests) == 3
+    assert all(b"publishAgentGroup" not in r.content for r in requests)
+    create_scan_body = ubjson.loadb(requests[2].content)
+    assert (
+        "createScanFromAgentGroupDefinition(scan: $scan)" in (create_scan_body["query"])
+    )
+    assert create_scan_body["variables"] == {
+        "scan": {
+            "title": "Cloud scan",
+            "assetId": "1",
+            "agentGroupDefinition": {
+                "name": "big_fuzzing",
+                "agents": [
+                    {
+                        "agentKey": "agent/ostorlab/BigFuzzer",
+                        "version": "0.0.1",
+                        "args": [
+                            {"name": "color", "type": "string", "value": b"red"},
+                            {"name": "id", "type": "number", "value": b"100"},
+                            {"name": "is_hidden", "type": "boolean", "value": b"true"},
+                            {
+                                "name": "urls",
+                                "type": "array",
+                                "value": b'["url1", "url2"]',
+                            },
+                        ],
+                    }
+                ],
+            },
+        }
+    }
+
+
+def testCloudRuntimeScan_whenApiDoesNotKnowScansFromDefinitions_publishesAnAgentGroupForTheScan(
+    httpx_mock: pytest_httpx.HTTPXMock,
+    data_list_agent: dict[str, typing.Any],
+    data_create_asset: dict[str, typing.Any],
+    data_create_agent_group: dict[str, typing.Any],
+) -> None:
+    _add_graphql_responses(
+        httpx_mock,
+        [
+            data_list_agent,
+            data_create_asset,
+            _UNKNOWN_SCAN_FROM_DEFINITION_RESPONSE,
+            data_create_agent_group,
+            _CREATE_AGENT_SCAN_RESPONSE,
+        ],
+    )
+    agent_group = definitions.AgentGroupDefinition.from_yaml(
+        io.StringIO(_AGENT_GROUP_YAML)
+    )
+
+    cloud_runtime.CloudRuntime().scan(
+        title="Cloud scan",
+        agent_group_definition=agent_group,
+        assets=[ipv4.IPv4(host="8.8.8.8")],
+    )
+
+    requests = httpx_mock.get_requests()
+    assert len(requests) == 5
+    publish_body = ubjson.loadb(requests[3].content)
+    assert "publishAgentGroup(agentGroup: $agentGroup)" in publish_body["query"]
+    assert publish_body["variables"]["agentGroup"]["name"] == "big_fuzzing"
+    assert publish_body["variables"]["agentGroup"]["agents"][0]["args"][0] == {
+        "name": "color",
+        "type": "string",
+        "value": b"red",
+    }
+    create_scan_form = parse.parse_qs(requests[4].content.decode())
+    assert "createAgentScan(scan: $scan)" in create_scan_form["query"][0]
+    assert json.loads(create_scan_form["variables"][0]) == {
+        "scan": {"title": "Cloud scan", "assetId": "1", "agentGroupId": "1"}
+    }
+
+
+def testCloudRuntimeScan_whenApiRefusesTheDefinition_doesNotPublishAnAgentGroup(
+    mocker: plugin.MockerFixture,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    data_list_agent: dict[str, typing.Any],
+    data_create_asset: dict[str, typing.Any],
+) -> None:
+    _add_graphql_responses(
+        httpx_mock,
+        [
+            data_list_agent,
+            data_create_asset,
+            {
+                "errors": [
+                    {
+                        "message": "User does not have access to agent: "
+                        "agent/ostorlab/BigFuzzer."
+                    }
+                ],
+                "data": None,
+            },
+        ],
+    )
+    console_error = mocker.patch.object(cloud_runtime.console, "error")
+    agent_group = definitions.AgentGroupDefinition.from_yaml(
+        io.StringIO(_AGENT_GROUP_YAML)
+    )
+
+    cloud_runtime.CloudRuntime().scan(
+        title="Cloud scan",
+        agent_group_definition=agent_group,
+        assets=[ipv4.IPv4(host="8.8.8.8")],
+    )
+
+    assert len(httpx_mock.get_requests()) == 3
+    console_error.assert_called_once_with(
+        "Response errors: User does not have access to agent: agent/ostorlab/BigFuzzer."
+    )
