@@ -12,7 +12,7 @@ jobs:
     name: Ostorlab source code scan
     steps:
       - name: Launch Ostorlab source code scan
-        uses: Ostorlab/ostorlab_actions@1eb5857eaccff5199d8fb53cc21f487fdd1bcc9d # v2.2.0 + #26
+        uses: Ostorlab/ostorlab_actions@1eb5857eaccff5199d8fb53cc21f487fdd1bcc9d
         with:
           scan_profile: source_code_fast_scan
           asset_type: repository
