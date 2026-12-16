@@ -1,0 +1,20 @@
+name: Ostorlab source code scan
+
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  ostorlab_source_code_scan:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    name: Ostorlab source code scan
+    steps:
+      - name: Launch Ostorlab source code scan
+        uses: Ostorlab/ostorlab_actions@v2.2.0
+        with:
+          scan_profile: source_code_fast_scan
+          asset_type: repository
+          scan_title: source_code_scan_ci
+          ostorlab_api_key: ${{ secrets.SOURCE_CODE_SCAN_API_KEY }}
