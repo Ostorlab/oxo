@@ -24,13 +24,19 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n7ostorlab/agent/message/proto/v3/capture/logs/logs.proto\x12,ostorlab.agent.message.proto.v3.capture.logs\"<\n\x07Message\x12\x11\n\ttimestamp\x18\x01 \x01(\x02\x12\r\n\x05level\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n7ostorlab/agent/message/proto/v3/capture/logs/logs.proto\x12,ostorlab.agent.message.proto.v3.capture.logs\"\'\n\x0f\x41ndroidMetadata\x12\x14\n\x0cpackage_name\x18\x01 \x01(\t\" \n\x0bIOSMetadata\x12\x11\n\tbundle_id\x18\x01 \x01(\t\"(\n\x11HarmonyOSMetadata\x12\x13\n\x0b\x62undle_name\x18\x01 \x01(\t\"\xdb\x02\n\x07Message\x12\x11\n\ttimestamp\x18\x01 \x01(\x02\x12\r\n\x05level\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\x12Y\n\x10\x61ndroid_metadata\x18\x04 \x01(\x0b\x32=.ostorlab.agent.message.proto.v3.capture.logs.AndroidMetadataH\x00\x12Q\n\x0cios_metadata\x18\x05 \x01(\x0b\x32\x39.ostorlab.agent.message.proto.v3.capture.logs.IOSMetadataH\x00\x12]\n\x12harmonyos_metadata\x18\x06 \x01(\x0b\x32?.ostorlab.agent.message.proto.v3.capture.logs.HarmonyOSMetadataH\x00\x42\x10\n\x0emetadata_oneof')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ostorlab.agent.message.proto.v3.capture.logs.logs_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_MESSAGE']._serialized_start=105
-  _globals['_MESSAGE']._serialized_end=165
+  _globals['_ANDROIDMETADATA']._serialized_start=105
+  _globals['_ANDROIDMETADATA']._serialized_end=144
+  _globals['_IOSMETADATA']._serialized_start=146
+  _globals['_IOSMETADATA']._serialized_end=178
+  _globals['_HARMONYOSMETADATA']._serialized_start=180
+  _globals['_HARMONYOSMETADATA']._serialized_end=220
+  _globals['_MESSAGE']._serialized_start=223
+  _globals['_MESSAGE']._serialized_end=570
 # @@protoc_insertion_point(module_scope)
