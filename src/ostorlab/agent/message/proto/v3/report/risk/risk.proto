@@ -22,6 +22,12 @@ import 'ostorlab/agent/message/proto/v3/asset/file/harmonyos/hap/hap.proto';
 import 'ostorlab/agent/message/proto/v3/asset/file/harmonyos/app/app.proto';
 import 'ostorlab/agent/message/proto/v3/asset/file/harmonyos/rpk/rpk.proto';
 import 'ostorlab/agent/message/proto/v3/asset/multi_asset/multi_asset.proto';
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/elf/elf.proto';
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/deb/deb.proto';
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/rpm/rpm.proto';
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/alpine/alpine.proto';
+import 'ostorlab/agent/message/proto/v3/asset/file/windows/pe/pe.proto';
+import 'ostorlab/agent/message/proto/v3/asset/file/windows/msi/msi.proto';
 
 package ostorlab.agent.message.proto.v3.report.risk;
 
@@ -49,6 +55,12 @@ message Message{
     ostorlab.agent.message.proto.v3.asset.file.harmonyos.app.Message harmonyos_app = 22;
     ostorlab.agent.message.proto.v3.asset.file.harmonyos.rpk.Message harmonyos_rpk = 23;
     ostorlab.agent.message.proto.v3.asset.multi_asset.Message multi_asset = 24;
+    ostorlab.agent.message.proto.v3.asset.file.linux.elf.Message linux_elf = 25;
+    ostorlab.agent.message.proto.v3.asset.file.linux.deb.Message linux_deb = 26;
+    ostorlab.agent.message.proto.v3.asset.file.linux.rpm.Message linux_rpm = 27;
+    ostorlab.agent.message.proto.v3.asset.file.linux.alpine.Message linux_alpine = 28;
+    ostorlab.agent.message.proto.v3.asset.file.windows.pe.Message windows_pe = 29;
+    ostorlab.agent.message.proto.v3.asset.file.windows.msi.Message windows_msi = 30;
   }
   required string description = 11;
   required string rating = 12;
