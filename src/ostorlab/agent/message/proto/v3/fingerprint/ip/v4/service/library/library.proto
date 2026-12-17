@@ -15,5 +15,8 @@ message Message {
   optional string detail = 10;
   // CPE 2.3 name of the detected library, when the producer knows it.
   optional string cpe = 11;
+  // CPE name of the operating system the service was built for, when the producer knows it: a distribution
+  // build (cpe:/o:redhat:enterprise_linux:7) backports fixes without changing the library version.
+  optional string os_cpe = 12;
 
 }

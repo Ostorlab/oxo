@@ -78,3 +78,35 @@ def testSerialize_whenCpeIsAbsent_shouldKeepCpeUnset() -> None:
 
     assert isinstance(message, library_pb2.Message)
     assert message.HasField("cpe") is False
+
+
+def testSerialize_whenOsCpeIsSet_shouldSerializeAndDeserializeCorrectly() -> None:
+    raw = serializer.serialize(
+        "v3.fingerprint.domain_name.service.library",
+        {
+            "name": "example.com",
+            "port": 443,
+            "library_name": "Apache httpd",
+            "library_version": "2.4.6",
+            "cpe": "cpe:/a:apache:http_server:2.4.6",
+            "os_cpe": "cpe:/o:redhat:enterprise_linux:7",
+        },
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.fingerprint.domain_name.service.library", raw)
+
+    assert isinstance(message, library_pb2.Message)
+    assert message.os_cpe == "cpe:/o:redhat:enterprise_linux:7"
+    assert message.cpe == "cpe:/a:apache:http_server:2.4.6"
+
+
+def testSerialize_whenOsCpeIsAbsent_shouldKeepOsCpeUnset() -> None:
+    raw = serializer.serialize(
+        "v3.fingerprint.domain_name.service.library",
+        {"name": "example.com", "library_name": "nginx"},
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.fingerprint.domain_name.service.library", raw)
+
+    assert isinstance(message, library_pb2.Message)
+    assert message.HasField("os_cpe") is False
