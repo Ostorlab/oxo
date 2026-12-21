@@ -4,11 +4,11 @@ import logging
 from collections.abc import Sequence
 
 from ostorlab.doctor import check
-from ostorlab.doctor import docker_check
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CHECKS: list[check.Check] = [docker_check.check_docker]
+# Each check is added in its own module.
+DEFAULT_CHECKS: list[check.Check] = []
 
 
 def run_checks(
