@@ -2,7 +2,6 @@
 
 import json
 import logging
-import subprocess
 import threading
 from typing import Any
 
@@ -24,6 +23,11 @@ PENDING_STATUS = "PENDING"
 
 class UnknownTaskKindError(exceptions.OstorlabError):
     """The task kind is not one the scanner runs."""
+
+
+def _creation_order(task: dict[str, Any]) -> tuple[str, int]:
+    task_id = str(task.get("id"))
+    return task.get("createdTime") or "", int(task_id) if task_id.isdigit() else 0
 
 
 class TaskHandler:
@@ -49,7 +53,7 @@ class TaskHandler:
 
     def process_pending_tasks(self) -> None:
         """Claim and run the pending tasks, oldest first."""
-        for task in reversed(self._fetch_pending_tasks()):
+        for task in sorted(self._fetch_pending_tasks(), key=_creation_order):
             self._process_task(task)
 
     def _fetch_pending_tasks(self) -> list[dict[str, Any]]:
@@ -63,7 +67,13 @@ class TaskHandler:
         return (response.get("data") or {}).get("scannerTasks") or []
 
     def _process_task(self, task: dict[str, Any]) -> None:
-        task_id = int(task["id"])
+        try:
+            task_id = int(task["id"])
+        except (KeyError, TypeError, ValueError):
+            logger.warning(
+                "Skipping scanner task with a malformed id %r.", task.get("id")
+            )
+            return
         try:
             self._runner.execute(
                 request=scanner_tasks.ClaimScannerTaskAPIRequest(task_id=task_id)
@@ -77,15 +87,9 @@ class TaskHandler:
         logger.info("Running scanner task %s of kind %s.", task_id, task.get("kind"))
         try:
             succeeded, result = self._run_task(task)
-        except (
-            OSError,
-            ValueError,
-            TypeError,
-            KeyError,
-            subprocess.SubprocessError,
-            UnknownTaskKindError,
-        ) as e:
-            logger.warning("Scanner task %s failed: %s", task_id, e)
+        # The task is claimed: any failure must still complete it, or it stays RUNNING forever.
+        except Exception as e:
+            logger.exception("Scanner task %s failed.", task_id)
             succeeded = False
             result = {"error": f"{type(e).__name__}: {e}"}
 

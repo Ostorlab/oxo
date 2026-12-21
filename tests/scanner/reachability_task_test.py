@@ -1,6 +1,8 @@
 """Unit tests for the reachability task checks."""
 
+import datetime
 import socket
+import threading
 from typing import Any
 
 import httpx
@@ -31,9 +33,11 @@ def _mock_network(
         "ostorlab.scanner.reachability_task.socket.create_connection",
         side_effect=_connect,
     )
+    stream = mocker.patch("ostorlab.scanner.reachability_task.httpx.stream")
+    stream.return_value.__enter__.return_value = httpx.Response(status_code=status_code)
     mocker.patch(
         "ostorlab.scanner.reachability_task.httpx.get",
-        return_value=httpx.Response(status_code=status_code),
+        side_effect=AssertionError("The response body must not be buffered."),
     )
 
 
@@ -116,3 +120,53 @@ def testRunReachability_whenPlatformAnswersServerError_isNotSuccessful(
     assert http_check["status_code"] == 502
     assert http_check["ok"] is False
     assert reachability_task.is_successful(result) is False
+
+
+def testCheckTarget_whenUrlIsInvalidForHttpx_reportsAFailedHttpCheck(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.httpx.stream",
+        side_effect=httpx.InvalidURL("Invalid non-printable ASCII character in URL"),
+    )
+
+    result = reachability_task.check_target("https://example.com/\x7f")
+
+    http_check = result["checks"][2]
+    assert http_check["check"] == "http"
+    assert http_check["ok"] is False
+    assert http_check["error"].startswith("InvalidURL: ")
+
+
+def testCheckTarget_whenUrlCannotBeParsed_reportsAFailedCheck() -> None:
+    result = reachability_task.check_target("http://[::1")
+
+    assert result["target"] == "http://[::1"
+    assert result["checks"][0]["ok"] is False
+    assert "Invalid IPv6 URL" in result["checks"][0]["error"]
+
+
+def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch.object(
+        reachability_task, "CHECK_TIMEOUT", datetime.timedelta(seconds=0.2)
+    )
+    release = threading.Event()
+
+    def _slow_answer() -> httpx.Response:
+        release.wait(timeout=5)
+        return httpx.Response(status_code=200)
+
+    stream = mocker.patch("ostorlab.scanner.reachability_task.httpx.stream")
+    stream.return_value.__enter__.side_effect = _slow_answer
+
+    result = reachability_task.check_target("https://example.com")
+    release.set()
+
+    http_check = result["checks"][2]
+    assert http_check["ok"] is False
+    assert http_check["error"].startswith("TimeoutError: ")
+    assert http_check["duration_seconds"] < 2

@@ -4,6 +4,7 @@ import datetime
 import sys
 
 import pytest
+from pytest_mock import plugin
 
 from ostorlab.scanner import command_task
 
@@ -54,3 +55,33 @@ def testRunCommand_whenOutputExceedsCap_truncatesOutput() -> None:
     assert result["stdout"] == "a" * 10
     assert result["truncated"] is True
     assert result["exit_code"] == 0
+
+
+def testRunCommand_whenOutputExceedsCap_neverStoresMoreThanTheCap(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "tempfile.TemporaryFile",
+        side_effect=AssertionError("The output must not be spooled to disk."),
+    )
+
+    result = command_task.run_command(
+        command="head -c 1000000 /dev/zero | tr '\\0' a; echo done >&2; exit 4",
+        max_output_bytes=10,
+    )
+
+    assert result["stdout"] == "a" * 10
+    assert result["stderr"] == "done\n"
+    assert result["truncated"] is True
+    assert result["exit_code"] == 4
+
+
+def testRunCommand_whenBackgroundChildKeepsOutputOpen_returnsAtTheTimeout() -> None:
+    result = command_task.run_command(
+        command="sleep 30 & echo started",
+        timeout=datetime.timedelta(seconds=1),
+    )
+
+    assert result["stdout"] == "started\n"
+    assert result["exit_code"] == 0
+    assert result["duration_seconds"] < 10

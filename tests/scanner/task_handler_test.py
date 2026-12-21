@@ -264,3 +264,91 @@ def testPoll_whenPreviousBatchStillRuns_doesNotStartAnotherWorker(
     release.set()
 
     assert process_pending_tasks.call_count == 1
+
+
+def testProcessPendingTasks_whenPayloadHasUnexpectedShape_completesTaskAsFailed(
+    mocker: plugin.MockerFixture,
+) -> None:
+    runner = _runner(
+        mocker,
+        tasks=[
+            {
+                "id": "15",
+                "kind": "REACHABILITY",
+                "status": "PENDING",
+                "payload": json.dumps(["10.0.0.1"]),
+            }
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    completions = _completions(runner)
+    assert completions[0]["taskId"] == 15
+    assert completions[0]["succeeded"] is False
+    assert completions[0]["result"]["error"].startswith("AttributeError: ")
+
+
+def testProcessPendingTasks_whenTaskIdIsMalformed_skipsItAndRunsTheOthers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        command_task,
+        "run_command",
+        return_value={"exit_code": 0, "timed_out": False},
+    )
+    runner = _runner(
+        mocker,
+        tasks=[
+            {"kind": "COMMAND", "payload": json.dumps({"command": "no id"})},
+            {"id": "abc", "kind": "COMMAND", "payload": json.dumps({"command": "x"})},
+            {"id": "16", "kind": "COMMAND", "payload": json.dumps({"command": "ok"})},
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    assert [completion["taskId"] for completion in _completions(runner)] == [16]
+
+
+def testProcessPendingTasks_whenTasksHaveCreatedTime_runsOldestCreatedFirst(
+    mocker: plugin.MockerFixture,
+) -> None:
+    run_command = mocker.patch.object(
+        command_task,
+        "run_command",
+        return_value={"exit_code": 0, "timed_out": False},
+    )
+    runner = _runner(
+        mocker,
+        tasks=[
+            {
+                "id": "20",
+                "kind": "COMMAND",
+                "createdTime": "2026-12-01T10:00:00+00:00",
+                "payload": json.dumps({"command": "older"}),
+            },
+            {
+                "id": "18",
+                "kind": "COMMAND",
+                "createdTime": "2026-12-02T10:00:00+00:00",
+                "payload": json.dumps({"command": "newer"}),
+            },
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    assert [call.kwargs["command"] for call in run_command.call_args_list] == [
+        "older",
+        "newer",
+    ]
