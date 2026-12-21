@@ -6,6 +6,8 @@ NAME = "Host size"
 GIB = 1024**3
 RECOMMENDED_CPUS = 8
 RECOMMENDED_MEMORY_GIB = 32
+# The kernel and firmware keep part of the memory: a 32 GB machine reports about 31 GB.
+MEMORY_MARGIN = 0.9
 _FIX = (
     f"Use a machine with at least {RECOMMENDED_CPUS} CPUs and {RECOMMENDED_MEMORY_GIB} GB of memory. "
     "Smaller machines work but run fewer agents at a time, so scans take longer."
@@ -25,12 +27,13 @@ def check_host_size(context: check.Context) -> check.CheckResult:
         )
 
     cpus = psutil.cpu_count() or 0
-    memory_gib = round(psutil.virtual_memory().total / GIB)
+    memory = psutil.virtual_memory().total
+    memory_gib = round(memory / GIB)
     summary = f"{cpus} CPUs, {memory_gib} GB of memory"
     details = []
     if cpus < RECOMMENDED_CPUS:
         details.append(f"{cpus} CPUs, {RECOMMENDED_CPUS} recommended.")
-    if memory_gib < RECOMMENDED_MEMORY_GIB:
+    if memory < RECOMMENDED_MEMORY_GIB * GIB * MEMORY_MARGIN:
         details.append(
             f"{memory_gib} GB of memory, {RECOMMENDED_MEMORY_GIB} GB recommended."
         )
