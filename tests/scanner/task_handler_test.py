@@ -21,7 +21,7 @@ PLATFORM_ENDPOINTS = {"scanning_engine_api": "https://scanner.example.com"}
 
 def _runner(
     mocker: plugin.MockerFixture,
-    tasks: list[dict[str, Any]],
+    tasks: list[Any],
     claim_error: Exception | None = None,
 ) -> Any:
     def _execute(request: Any) -> dict[str, Any]:
@@ -316,6 +316,31 @@ def testProcessPendingTasks_whenTaskIdIsMalformed_skipsItAndRunsTheOthers(
     handler.process_pending_tasks()
 
     assert [completion["taskId"] for completion in _completions(runner)] == [16]
+
+
+def testProcessPendingTasks_whenTaskEntryIsNotAMapping_skipsItAndRunsTheOthers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        command_task,
+        "run_command",
+        return_value={"exit_code": 0, "timed_out": False},
+    )
+    runner = _runner(
+        mocker,
+        tasks=[
+            None,
+            "not a task",
+            {"id": "17", "kind": "COMMAND", "payload": json.dumps({"command": "ok"})},
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    assert [completion["taskId"] for completion in _completions(runner)] == [17]
 
 
 def testProcessPendingTasks_whenTasksHaveCreatedTime_runsOldestCreatedFirst(

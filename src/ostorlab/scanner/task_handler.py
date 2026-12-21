@@ -87,14 +87,22 @@ class TaskHandler:
         except (base_runner.ResponseError, httpx.HTTPError) as e:
             logger.debug("Failed to fetch the scanner tasks: %s", e)
             return []
-        return (response.get("data") or {}).get("scannerTasks") or []
+        tasks = (response.get("data") or {}).get("scannerTasks") or []
+        valid_tasks = []
+        for task in tasks:
+            if isinstance(task, dict) is False:
+                logger.warning("Skipping malformed scanner task entry %r.", task)
+                continue
+            valid_tasks.append(task)
+        return valid_tasks
 
     def _process_task(self, task: dict[str, Any]) -> None:
         try:
             task_id = int(task["id"])
         except (KeyError, TypeError, ValueError):
             logger.warning(
-                "Skipping scanner task with a malformed id %r.", task.get("id")
+                "Skipping scanner task with a malformed id %r.",
+                task.get("id") if isinstance(task, dict) else task,
             )
             return
         try:
