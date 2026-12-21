@@ -54,16 +54,24 @@ def _deadline_error() -> TimeoutError:
     return TimeoutError(f"No answer within {CHECK_TIMEOUT.total_seconds()} seconds.")
 
 
-def _check_tcp(host: str, port: int) -> dict[str, Any]:
+def _check_tcp(dns_check: dict[str, Any], port: int) -> dict[str, Any]:
+    """Connect to the addresses the DNS check resolved, so the probe never resolves the host again."""
     started = time.monotonic()
-    try:
-        with socket.create_connection(
-            (host, port), timeout=CHECK_TIMEOUT.total_seconds()
-        ):
-            pass
-    except (OSError, ValueError) as e:
-        return _failed("tcp", started, e, port=port)
-    return _passed("tcp", started, port=port)
+    if dns_check["ok"] is not True:
+        return _failed("tcp", started, dns_check["error"], port=port)
+    deadline = started + CHECK_TIMEOUT.total_seconds()
+    error: BaseException = OSError("No address to connect to.")
+    for address in dns_check["addresses"]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            error = _deadline_error()
+            break
+        try:
+            with socket.create_connection((address, port), timeout=remaining):
+                return _passed("tcp", started, port=port)
+        except (OSError, ValueError) as e:
+            error = e
+    return _failed("tcp", started, error, port=port)
 
 
 def _request_status(
@@ -113,12 +121,14 @@ def _passed(name: str, started: float, **details: Any) -> dict[str, Any]:
 
 
 def _failed(
-    name: str, started: float, error: BaseException, **details: Any
+    name: str, started: float, error: BaseException | str, **details: Any
 ) -> dict[str, Any]:
     return {
         "check": name,
         "ok": False,
-        "error": f"{type(error).__name__}: {error}",
+        "error": error
+        if isinstance(error, str)
+        else f"{type(error).__name__}: {error}",
         "duration_seconds": round(time.monotonic() - started, 3),
         **details,
     }
@@ -136,18 +146,23 @@ def _check_url(url: str) -> list[dict[str, Any]]:
         port = parsed.port or DEFAULT_PORTS.get(parsed.scheme)
     except ValueError as e:
         return [_failed("tcp", time.monotonic(), e)]
-    checks = [_check_dns(host)]
+    dns_check = _check_dns(host)
+    checks = [dns_check]
     if port is not None:
-        checks.append(_check_tcp(host, port))
+        checks.append(_check_tcp(dns_check, port))
     if parsed.scheme in DEFAULT_PORTS:
         checks.append(_check_http(url))
+    else:
+        unsupported = ValueError(f"Unsupported scheme {parsed.scheme!r}.")
+        checks.append(_failed("http", time.monotonic(), unsupported, url=url))
     return checks
 
 
 def _check_host(host: str) -> list[dict[str, Any]]:
-    checks = [_check_dns(host)]
+    dns_check = _check_dns(host)
+    checks = [dns_check]
     for scheme, port in DEFAULT_PORTS.items():
-        tcp_check = _check_tcp(host, port)
+        tcp_check = _check_tcp(dns_check, port)
         checks.append(tcp_check)
         if tcp_check["ok"] is True:
             checks.append(_check_http(f"{scheme}://{_url_host(host)}"))

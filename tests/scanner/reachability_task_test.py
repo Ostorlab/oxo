@@ -17,12 +17,16 @@ def _mock_network(
     closed: tuple[tuple[str, int], ...] = (),
     status_code: int = 200,
 ) -> None:
+    def _resolve(host: str, *args: Any, **kwargs: Any) -> list[Any]:
+        address = host if host == "10.0.0.1" else "93.184.215.14"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0)),
+        ]
+
     mocker.patch(
         "ostorlab.scanner.reachability_task.socket.getaddrinfo",
-        return_value=[
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 0)),
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 0)),
-        ],
+        side_effect=_resolve,
     )
 
     def _connect(address: tuple[str, int], timeout: float) -> Any:
@@ -268,3 +272,68 @@ def testCheckTarget_whenTargetIsEmpty_failsWithoutProbing(
     assert len(result["checks"]) == 1
     assert result["checks"][0]["ok"] is False
     assert result["checks"][0]["error"] == "ValueError: Empty target."
+
+
+def testCheckTarget_whenDnsResolves_connectsToTheResolvedAddressWithoutResolvingAgain(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    getaddrinfo = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        return_value=[
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 0))
+        ],
+    )
+    create_connection = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.create_connection"
+    )
+
+    result = reachability_task.check_target("https://example.com:8443")
+
+    assert result["checks"][1]["ok"] is True
+    getaddrinfo.assert_called_once()
+    create_connection.assert_called_once_with(
+        ("93.184.215.14", 8443), timeout=mocker.ANY
+    )
+
+
+def testCheckTarget_whenDnsFails_skipsTheTcpProbesAndFailsThemWithTheDnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        side_effect=socket.gaierror("Name or service not known"),
+    )
+    create_connection = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.create_connection"
+    )
+
+    result = reachability_task.check_target("unknown.invalid")
+
+    create_connection.assert_not_called()
+    checks = result["checks"]
+    assert [(check["check"], check.get("port")) for check in checks] == [
+        ("dns", None),
+        ("tcp", 80),
+        ("tcp", 443),
+    ]
+    assert all(check["ok"] is False for check in checks)
+    assert checks[1]["error"] == checks[0]["error"]
+
+
+def testRunReachability_whenPlatformUrlSchemeIsUnsupported_isNotSuccessful(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"scanning_engine_api": "htps://scanner.example.com"},
+        targets=[],
+    )
+
+    http_check = result["platform"][0]["checks"][-1]
+    assert http_check["check"] == "http"
+    assert http_check["ok"] is False
+    assert http_check["error"] == "ValueError: Unsupported scheme 'htps'."
+    assert reachability_task.is_successful(result) is False

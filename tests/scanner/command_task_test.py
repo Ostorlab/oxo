@@ -1,6 +1,7 @@
 """Unit tests for the command task runner."""
 
 import datetime
+import os
 import sys
 
 import pytest
@@ -99,3 +100,15 @@ def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsAtTheTim
 
     assert result["stdout"] == "started\n"
     assert result["duration_seconds"] < 10
+
+
+def testDrain_whenStreamIsClosed_returnsWithoutRaising() -> None:
+    read_end, write_end = os.pipe()
+    os.close(write_end)
+    stream = os.fdopen(read_end, "rb")
+    stream.close()
+    captured = bytearray()
+
+    command_task._drain(stream, 10, captured, deadline=float("inf"))
+
+    assert captured == bytearray()

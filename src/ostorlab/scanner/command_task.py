@@ -24,16 +24,20 @@ def _drain(
 
     The deadline stops the read even when a process out of reach keeps the stream open.
     """
-    with selectors.DefaultSelector() as selector:
-        selector.register(stream, selectors.EVENT_READ)
-        while (remaining := deadline - time.monotonic()) > 0:
-            if len(selector.select(timeout=remaining)) == 0:
-                continue
-            chunk = os.read(stream.fileno(), READ_CHUNK_BYTES)
-            if chunk == b"":
-                return
-            if len(captured) <= max_bytes:
-                captured.extend(chunk[: max_bytes + 1 - len(captured)])
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(stream, selectors.EVENT_READ)
+            while (remaining := deadline - time.monotonic()) > 0:
+                if len(selector.select(timeout=remaining)) == 0:
+                    continue
+                chunk = os.read(stream.fileno(), READ_CHUNK_BYTES)
+                if chunk == b"":
+                    return
+                if len(captured) <= max_bytes:
+                    captured.extend(chunk[: max_bytes + 1 - len(captured)])
+    # Popen closes the stream on exit, which can race a reader left on an escaped child's output.
+    except (ValueError, OSError):
+        return
 
 
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
@@ -90,8 +94,10 @@ def run_command(
         # A background child can keep the output open after the shell exits.
         if any(reader.is_alive() for reader in readers):
             _kill_group(process)
+            # The margin lets each reader finish its last read before Popen closes the streams.
+            join_deadline = readers_deadline + READERS_GRACE.total_seconds()
             for reader in readers:
-                reader.join(timeout=max(readers_deadline - time.monotonic(), 0))
+                reader.join(timeout=max(join_deadline - time.monotonic(), 0))
     stdout, stderr = outputs
     return {
         "exit_code": exit_code,
