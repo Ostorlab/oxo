@@ -18,6 +18,12 @@ from ostorlab.scanner import scan_handler
 from ostorlab.utils import scanner_state_reporter
 
 
+@pytest.fixture(autouse=True)
+def _no_pre_scan_check(mocker: plugin.MockerFixture) -> None:
+    """The pre-scan check calls the API and Docker: tested on its own."""
+    mocker.patch("ostorlab.scanner.scan_handler.pre_scan_check.run", return_value=[])
+
+
 def testHandleMessages_whenApiKeyProvided_forwardsApiKeyToStartScan(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -783,3 +789,68 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
 
     get_update_mock.assert_not_called()
     runner.execute.assert_called_once()
+
+
+def testTriggerScanWithRollback_whenPreScanCheckCrashes_stillStartsTheScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=mocker.MagicMock()
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.pre_scan_check.run",
+        side_effect=RuntimeError("check broke"),
+    )
+    start_mock = mocker.patch(
+        "ostorlab.scanner.scan_handler.callbacks.start_scan", return_value=42
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter)
+
+    scan_id = handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
+    )
+
+    assert scan_id == 42
+    start_mock.assert_called_once()
+
+
+def testTriggerScanWithRollback_withPreScanProblems_keepsThemForTheNextState(
+    mocker: plugin.MockerFixture,
+) -> None:
+    from ostorlab.doctor import check as doctor_check
+
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=mocker.MagicMock()
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.pre_scan_check.run",
+        return_value=[
+            doctor_check.CheckResult(
+                name="Scan agents",
+                status=doctor_check.Status.ERROR,
+                summary="1 of 3 agents not found",
+            )
+        ],
+    )
+    mocker.patch("ostorlab.scanner.scan_handler.callbacks.start_scan", return_value=42)
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter)
+
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
+    )
+
+    assert state_reporter.scan_check_results == [
+        {
+            "name": "Scan 42: Scan agents",
+            "status": "error",
+            "summary": "1 of 3 agents not found",
+            "details": [],
+            "fix": None,
+        }
+    ]
