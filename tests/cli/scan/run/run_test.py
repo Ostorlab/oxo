@@ -83,9 +83,6 @@ def testRunScanCLI_WhenNoConnection_ShowError(mocker: plugin.MockerFixture) -> N
     Should show list of available commands (assets) and exit with error exit_code = 2.
     """
     mocker.patch("time.sleep")
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
-    )
     mocker.patch("ostorlab.runtimes.local.LocalRuntime.__init__", return_value=None)
     mocker.patch(
         "ostorlab.runtimes.local.LocalRuntime.install",
@@ -174,31 +171,18 @@ def testRunScanCLI_whenValidAgentsAreProvidedWithNoAsset_ShowSpecifySubCommandEr
     assert result.exit_code == 2
 
 
-def testScanRunCloudRuntime_whenAgentGroupProvided_refusesWithoutSendingAnyRequest(
-    httpx_mock: pytest_httpx.HTTPXMock,
-) -> None:
-    """oxo scan run on the cloud runtime prints why it refuses, exits non zero and calls no API."""
+def testScanRun_whenCloudRuntimeProvided_rejectsItAsInvalidChoice() -> None:
+    """The cloud runtime was removed, the CLI rejects it as an invalid runtime choice."""
     runner = CliRunner()
 
     result = runner.invoke(
         rootcli.rootcli,
-        [
-            "scan",
-            "--runtime=cloud",
-            "run",
-            "--agent=agent/ostorlab/nmap",
-            "--title=scan1",
-            "ip",
-            "127.0.0.1",
-        ],
+        ["scan", "--runtime=cloud", "run", "--agent=agent1", "ip", "8.8.8.8"],
     )
 
-    assert result.exit_code == 1
-    assert "Running agent groups on Ostorlab cloud is no longer supported" in (
-        result.output
-    )
-    assert "Scan created successfully" not in result.output
-    assert len(httpx_mock.get_requests()) == 0
+    assert result.exit_code == 2
+    assert "Invalid value for '--runtime'" in result.output
+    assert "'cloud' is not one of" in result.output
 
 
 def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(
@@ -228,7 +212,7 @@ def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(
     assert "Sub-command ip specified with --no-asset flag." in result.output
 
 
-def testScanRunCloudRuntime_whenRuntimeRaisesException_showsErrorMessage(
+def testScanRunLocalRuntime_whenRuntimeRaisesException_showsErrorMessage(
     mocker: plugin.MockerFixture,
 ) -> None:
     """Test error message shown when runtime fails and exits gracefully."""
@@ -267,7 +251,7 @@ def testScanRunLocalRuntime_whenIInvalidYamlAgentGroupDefinition_showsErrorMessa
         rootcli.rootcli,
         [
             "scan",
-            "--runtime=cloud",
+            "--runtime=local",
             "run",
             "-g",
             str(invalid_agent_group),

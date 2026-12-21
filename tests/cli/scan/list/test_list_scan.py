@@ -16,56 +16,6 @@ from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.runtimes.local.models import models
 
 
-def testOstorlabScanListCLI_whenRuntimeIsCloud_showsScanInfo(
-    httpx_mock: pytest_httpx.HTTPXMock,
-) -> None:
-    """Test ostorlab scan list command with correct commands and CLoud runtime.
-    Should show scans information.
-    """
-
-    scans_data = {
-        "data": {
-            "scans": {
-                "pageInfo": {},
-                "scans": [
-                    {
-                        "id": "58215",
-                        "assetType": "android_store",
-                        "scanProfile": "Fast Scan",
-                        "riskRating": "LOW",
-                        "title": "scan Birrapps - FREE app for homebrewers",
-                        "name": "",
-                        "createdTime": "2022-03-08T00:00:12.308967+00:00",
-                        "progress": "done",
-                    },
-                    {
-                        "id": "58208",
-                        "assetType": "android_store",
-                        "scanProfile": "Fast Scan",
-                        "riskRating": "LOW",
-                        "title": "scan Bite Squad - Restaurant Food Delivery",
-                        "name": "",
-                        "createdTime": "2022-03-07T18:00:10.751840+00:00",
-                        "progress": "done",
-                    },
-                ],
-            }
-        }
-    }
-
-    runner = CliRunner()
-    httpx_mock.add_response(
-        method="POST",
-        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
-        json=scans_data,
-        status_code=200,
-    )
-    result = runner.invoke(rootcli.rootcli, ["scan", "--runtime=cloud", "list"])
-
-    assert result.exception is None
-    assert "Scans listed successfully" in result.output
-
-
 class _ServiceSpec(TypedDict):
     Labels: dict[str, str]
 
@@ -73,28 +23,6 @@ class _ServiceSpec(TypedDict):
 class _Service(TypedDict):
     CreatedAt: str
     Spec: _ServiceSpec
-
-
-@mock.patch.object(console.Console, "error")
-def testOstorlabScanListCLI_whenUserIsNotAuthenticated_logsError(
-    mock_console: mock.MagicMock, httpx_mock: pytest_httpx.HTTPXMock
-) -> None:
-    """Test ostorlab scan list command with correct commands and options
-    but the user is not authenticated.
-    Should log an error.
-    """
-
-    mock_console.return_value = None
-    runner = CliRunner()
-    httpx_mock.add_response(
-        method="POST",
-        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
-        json={},
-        status_code=401,
-    )
-    result = runner.invoke(rootcli.rootcli, ["scan", "--runtime=cloud", "list"])
-    assert result.exception is None
-    mock_console.assert_called()
 
 
 @mock.patch.object(local_runtime.LocalRuntime, "list")
@@ -132,48 +60,6 @@ def testOstorlabScanListCLI_whenRuntimeIsLocal_showsListOfScans(
 
     assert all(str(scan.id) in result.output for scan in scans)
     mock_scan_list.assert_called()
-
-
-def testOstorlabScanListCLI_whenRuntimeIsCloudAndStateIsProvided_showsFilteredScanInfo(
-    httpx_mock: pytest_httpx.HTTPXMock,
-) -> None:
-    """Test ostorlab scan list command with state filter and cloud runtime.
-    Should show only scans matching the state.
-    """
-
-    scans_data = {
-        "data": {
-            "scans": {
-                "pageInfo": {},
-                "scans": [
-                    {
-                        "id": "58215",
-                        "assetType": "android_store",
-                        "scanProfile": "Fast Scan",
-                        "riskRating": "LOW",
-                        "title": "scan Birrapps - FREE app for homebrewers",
-                        "name": "",
-                        "createdTime": "2022-03-08T00:00:12.308967+00:00",
-                        "progress": "done",
-                    },
-                ],
-            }
-        }
-    }
-
-    runner = CliRunner()
-    httpx_mock.add_response(
-        method="POST",
-        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
-        json=scans_data,
-        status_code=200,
-    )
-    result = runner.invoke(
-        rootcli.rootcli, ["scan", "--runtime=cloud", "list", "--state=done"]
-    )
-
-    assert result.exception is None
-    assert "Scans listed successfully" in result.output
 
 
 @mock.patch.object(local_runtime.LocalRuntime, "list")

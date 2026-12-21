@@ -10,12 +10,11 @@ from ostorlab.runtimes import registry
 @rootcli.group()
 @click.option(
     "--runtime",
-    type=click.Choice(["local", "litelocal", "cloud", "hybrid"]),
+    type=click.Choice(["local", "litelocal", "hybrid"]),
     help="""Runtime is in charge of preparing the environment to trigger a scan.\n
                     Specify which runtime to use: \n
                     local: on you local machine\n
                     litelocal: stripped down local runtime\n
-                    cloud: list, stop and inspect Ostorlab cloud scans, running scans is not supported (requires login)\n
                     hybrid: running partially on Ostorlab cloud and partially on the local machine\n
                    """,
     default="local",

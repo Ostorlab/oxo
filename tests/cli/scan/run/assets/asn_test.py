@@ -83,22 +83,3 @@ def testScanRunASN_whenMultipleASNsProvided_invokesRuntimeWithAllAssets(
     assert all(isinstance(a, asn.ASN) for a in call_assets)
     assert all(a.selector == "v3.asset.asn" for a in call_assets)
     assert result.exit_code == 0
-
-
-def testScanRunASN_whenCloudRuntime_refusesWithoutCreatingScan(
-    mocker: plugin.MockerFixture,
-) -> None:
-    """The cloud runtime no longer runs agent groups, the command fails before creating a scan."""
-    mock_scan = mocker.patch("ostorlab.runtimes.cloud.runtime.CloudRuntime.scan")
-    runner = testing.CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli,
-        ["scan", "--runtime=cloud", "run", "--agent=agent1", "asn", "15169"],
-    )
-
-    assert result.exit_code == 1
-    assert "Running agent groups on Ostorlab cloud is no longer supported" in (
-        result.output
-    )
-    mock_scan.assert_not_called()

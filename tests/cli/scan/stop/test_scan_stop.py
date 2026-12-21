@@ -12,54 +12,6 @@ from ostorlab.cli import rootcli
 from ostorlab.runtimes.local import runtime as local_runtime
 
 
-def testOstorlabScanStopCLI_whenRuntimeIsRemoteAndScanIdIsValid_stopsScan(
-    httpx_mock: pytest_httpx.HTTPXMock,
-) -> None:
-    """Test ostorlab scan stop command with valid scan id.
-    Should stop the scan with the given scan id.
-    """
-
-    scan_data = {"data": {"stopScan": {"scan": {"id": "123456"}}}}
-
-    runner = CliRunner()
-    httpx_mock.add_response(
-        method="POST",
-        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
-        json=scan_data,
-        status_code=200,
-    )
-    result = runner.invoke(
-        rootcli.rootcli, ["scan", "--runtime=cloud", "stop", "123456"]
-    )
-
-    assert result.exception is None
-    assert "Scan stopped successfully" in result.output
-
-
-def testOstorlabScanStopCLI_whenRuntimeIsRemoteAndScanIdIsInValid_stopsScan(
-    httpx_mock: pytest_httpx.HTTPXMock,
-) -> None:
-    """Test ostorlab scan stop command with invalid scan id.
-    Should show error message.
-    """
-
-    scan_data = {"errors": [{"message": "Scan matching query does not exist."}]}
-
-    runner = CliRunner()
-    httpx_mock.add_response(
-        method="POST",
-        url=authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
-        json=scan_data,
-        status_code=200,
-    )
-    result = runner.invoke(
-        rootcli.rootcli, ["scan", "--runtime=cloud", "stop", "123456"]
-    )
-
-    assert result.exception is None
-    assert "Could not stop scan" in result.output
-
-
 @mock.patch.object(local_runtime.LocalRuntime, "stop")
 def testOstorlabScanStopCLI_whenRuntimeIsLocal_callsStopMethodWithProvidedId(
     mock_scan_stop: mock.MagicMock, mocker: plugin.MockerFixture

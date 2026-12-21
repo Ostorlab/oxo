@@ -58,10 +58,16 @@ def testOstorlabScanPauseCLI_whenDockerChecksFail_showsTheErrorAndExits(
     assert "swarm failed." in result.output
 
 
-def testOstorlabScanPauseCLI_whenRuntimeIsNotLocal_raisesUsageError() -> None:
+def testOstorlabScanPauseCLI_whenRuntimeIsNotLocal_raisesUsageError(
+    mocker: plugin.MockerFixture,
+) -> None:
     """Only the local runtime can pause a scan."""
+    mocker.patch(
+        "ostorlab.runtimes.registry.select_runtime", return_value=mocker.MagicMock()
+    )
+
     result = CliRunner().invoke(
-        rootcli.rootcli, ["scan", "--runtime=cloud", "pause", "4"]
+        rootcli.rootcli, ["scan", "--runtime=litelocal", "pause", "4"]
     )
 
     assert result.exit_code != 0
