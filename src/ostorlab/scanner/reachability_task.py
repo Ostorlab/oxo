@@ -1,10 +1,13 @@
 """Checks that the scanner reaches the platform and the targets the platform asks about."""
 
 import datetime
+import functools
 import ipaddress
+import queue
 import socket
 import threading
 import time
+from collections.abc import Callable
 from concurrent import futures
 from typing import Any
 from urllib import parse
@@ -21,6 +24,8 @@ CHECK_TIMEOUT = datetime.timedelta(seconds=10)
 MAX_CONCURRENT_CHECKS = 20
 TASK_TIMEOUT = datetime.timedelta(minutes=5)
 DEFAULT_PORTS = {"http": 80, "https": 443}
+
+PendingCheck = tuple[futures.Future[dict[str, Any]], Callable[[], dict[str, Any]]]
 
 
 def _url_host(host: str) -> str:
@@ -220,15 +225,28 @@ def check_endpoint(name: str, url: str) -> dict[str, Any]:
     return {"name": name, "url": url, "checks": _check_url(url, is_platform=True)}
 
 
+def _run_checks(pending: queue.SimpleQueue[PendingCheck], deadline: float) -> None:
+    while time.monotonic() < deadline:
+        try:
+            future, check = pending.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            future.set_result(check())
+        # Runs in its own thread: the error is raised again where the result is read.
+        except Exception as e:  # noqa: BLE001
+            future.set_exception(e)
+
+
 def _finished_or_failed(
-    future: futures.Future[dict[str, Any]], **identity: str
+    future: futures.Future[dict[str, Any]], started: float, **identity: str
 ) -> dict[str, Any]:
     if future.done() is True:
         return future.result()
     error = TimeoutError(
         f"Not checked within the {TASK_TIMEOUT.total_seconds():.0f} seconds allowed for the task."
     )
-    return {**identity, "checks": [_failed("dns", time.monotonic(), error)]}
+    return {**identity, "checks": [_failed("dns", started, error)]}
 
 
 def run_reachability(
@@ -238,32 +256,38 @@ def run_reachability(
 
     What is not checked by the deadline is reported as a failed check.
     """
-    executor = futures.ThreadPoolExecutor(max_workers=MAX_CONCURRENT_CHECKS)
-    try:
-        # The pool starts the checks in order, so the platform endpoints never wait for the targets.
-        endpoint_checks = [
-            executor.submit(check_endpoint, name, url)
+    started = time.monotonic()
+    # The checks start in this order, so the platform endpoints never wait for the targets.
+    checks: list[Callable[[], dict[str, Any]]] = [
+        *(
+            functools.partial(check_endpoint, name, url)
             for name, url in platform_endpoints.items()
-        ]
-        target_checks = [executor.submit(check_target, target) for target in targets]
-        futures.wait(
-            endpoint_checks + target_checks, timeout=TASK_TIMEOUT.total_seconds()
-        )
-        return {
-            "platform": [
-                _finished_or_failed(future, name=name, url=url)
-                for future, (name, url) in zip(
-                    endpoint_checks, platform_endpoints.items()
-                )
-            ],
-            "targets": [
-                _finished_or_failed(future, target=target.strip())
-                for future, target in zip(target_checks, targets)
-            ],
-        }
-    finally:
-        # A check still running ends on its own timeouts, there is no need to wait for it.
-        executor.shutdown(wait=False, cancel_futures=True)
+        ),
+        *(functools.partial(check_target, target) for target in targets),
+    ]
+    results: list[futures.Future[dict[str, Any]]] = [futures.Future() for _ in checks]
+    pending: queue.SimpleQueue[PendingCheck] = queue.SimpleQueue()
+    for pending_check in zip(results, checks):
+        pending.put(pending_check)
+    # Daemon threads, unlike those of ThreadPoolExecutor, do not hold back the exit of the scanner.
+    for _ in range(min(MAX_CONCURRENT_CHECKS, len(checks))):
+        threading.Thread(
+            target=_run_checks,
+            args=(pending, started + TASK_TIMEOUT.total_seconds()),
+            daemon=True,
+        ).start()
+    futures.wait(results, timeout=TASK_TIMEOUT.total_seconds())
+    target_results = results[len(platform_endpoints) :]
+    return {
+        "platform": [
+            _finished_or_failed(result, started, name=name, url=url)
+            for result, (name, url) in zip(results, platform_endpoints.items())
+        ],
+        "targets": [
+            _finished_or_failed(result, started, target=target.strip())
+            for result, target in zip(target_results, targets)
+        ],
+    }
 
 
 def is_successful(result: dict[str, Any]) -> bool:
