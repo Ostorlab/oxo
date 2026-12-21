@@ -1,5 +1,10 @@
 """Unit tests for risk protobuf message with api_schema field."""
 
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
 from ostorlab.agent.message.proto.v3.asset.file.api_schema import api_schema_pb2
 from ostorlab.agent.message.proto.v3.asset.file.repository_archive import (
     repository_archive_pb2,
@@ -131,3 +136,40 @@ def testMessage_whenCreateWithRepositoryArchive_shouldSerializeAndDeserializeCor
     assert deserialized.repository_archive.content == b"PK\x03\x04archive-bytes"
     assert deserialized.description == "Repository archive exposes secrets"
     assert deserialized.rating == "CRITICAL"
+
+
+@pytest.mark.parametrize(
+    ("field", "accessor"),
+    [
+        ("linux_elf", lambda message: message.linux_elf),
+        ("linux_deb", lambda message: message.linux_deb),
+        ("linux_rpm", lambda message: message.linux_rpm),
+        ("linux_alpine", lambda message: message.linux_alpine),
+        ("windows_pe", lambda message: message.windows_pe),
+        ("windows_msi", lambda message: message.windows_msi),
+    ],
+)
+def testMessage_whenCreateWithBinaryAsset_shouldSerializeAndDeserializeCorrectly(
+    field: str, accessor: Callable[[risk_pb2.Message], Any]
+) -> None:
+    """Test that risk message with a binary asset serializes correctly."""
+    risk_message = risk_pb2.Message()
+    binary_asset = accessor(risk_message)
+    binary_asset.path = "/tmp/sample.bin"
+    binary_asset.content_url = "https://storage.example.com/sample.bin"
+    binary_asset.content = b"\x7fBIN-bytes"
+    risk_message.description = "Vulnerable binary"
+    risk_message.rating = "HIGH"
+
+    serialized = risk_message.SerializeToString()
+    deserialized = risk_pb2.Message()
+    deserialized.ParseFromString(serialized)
+
+    assert deserialized.WhichOneof("asset") == field
+    assert accessor(deserialized).path == "/tmp/sample.bin"
+    assert (
+        accessor(deserialized).content_url == "https://storage.example.com/sample.bin"
+    )
+    assert accessor(deserialized).content == b"\x7fBIN-bytes"
+    assert deserialized.description == "Vulnerable binary"
+    assert deserialized.rating == "HIGH"
