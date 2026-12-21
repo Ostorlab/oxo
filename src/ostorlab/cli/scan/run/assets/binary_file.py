@@ -2,9 +2,8 @@
 This module takes care of building the assets from --file/--url and running the scan."""
 
 import logging
-from collections.abc import Callable
-from typing import Any
 from typing import BinaryIO
+from typing import Protocol
 
 import click
 
@@ -16,11 +15,24 @@ console = cli_console.Console()
 logger = logging.getLogger(__name__)
 
 
+class BinaryAssetFactory(Protocol):
+    """Constructor shared by the binary file asset classes."""
+
+    def __call__(
+        self,
+        *,
+        content: bytes | None = None,
+        path: str | None = None,
+        content_url: str | None = None,
+    ) -> base_asset.Asset:
+        """Builds a binary file asset from its content and path or its source url."""
+
+
 def scan_binary_file(
     ctx: click.core.Context,
     file: tuple[BinaryIO, ...],
     url: tuple[str, ...],
-    asset_class: Callable[..., base_asset.Asset],
+    asset_class: BinaryAssetFactory,
     label: str,
 ) -> None:
     """Run a scan on binary file assets built from --file or --url options.
@@ -33,7 +45,7 @@ def scan_binary_file(
         label: The file kind name used in error messages.
     """
     runtime = ctx.obj["runtime"]
-    assets: list[Any] = []
+    assets: list[base_asset.Asset] = []
 
     if url != () and file != ():
         console.error(f"Command accepts either path or source url of the {label} file.")
