@@ -85,3 +85,17 @@ def testRunCommand_whenBackgroundChildKeepsOutputOpen_returnsAtTheTimeout() -> N
     assert result["stdout"] == "started\n"
     assert result["exit_code"] == 0
     assert result["duration_seconds"] < 10
+
+
+def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsAtTheTimeout() -> (
+    None
+):
+    escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)'"
+
+    result = command_task.run_command(
+        command=f"{escape} & echo started",
+        timeout=datetime.timedelta(seconds=1),
+    )
+
+    assert result["stdout"] == "started\n"
+    assert result["duration_seconds"] < 10

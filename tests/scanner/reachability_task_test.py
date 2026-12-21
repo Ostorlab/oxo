@@ -170,3 +170,40 @@ def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
     assert http_check["ok"] is False
     assert http_check["error"].startswith("TimeoutError: ")
     assert http_check["duration_seconds"] < 2
+
+
+def testRunReachability_whenTargetHostCannotBeEncoded_failsItsChecksAndKeepsTheOthers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        side_effect=UnicodeError("label empty or too long"),
+    )
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.create_connection",
+        side_effect=UnicodeError("label empty or too long"),
+    )
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "https://api.example.com"},
+        targets=["example..com", "https://example..com"],
+    )
+
+    assert len(result["platform"]) == 1
+    assert [target["target"] for target in result["targets"]] == [
+        "example..com",
+        "https://example..com",
+    ]
+    for target in result["targets"]:
+        dns_and_tcp = [c for c in target["checks"] if c["check"] in ("dns", "tcp")]
+        assert len(dns_and_tcp) > 0
+        assert all(check["ok"] is False for check in dns_and_tcp)
+        assert all(check["error"].startswith("UnicodeError: ") for check in dns_and_tcp)
+
+
+def testCheckTarget_whenHostLabelIsEmpty_reportsFailedChecksWithoutRaising() -> None:
+    result = reachability_task.check_target("example..com")
+
+    assert result["checks"][0]["check"] == "dns"
+    assert all(check["ok"] is False for check in result["checks"])

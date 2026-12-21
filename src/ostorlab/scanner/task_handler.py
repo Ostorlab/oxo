@@ -6,6 +6,7 @@ import threading
 from typing import Any
 
 import httpx
+import tenacity
 
 from ostorlab import exceptions
 from ostorlab.apis import scanner_tasks
@@ -19,10 +20,26 @@ logger = logging.getLogger(__name__)
 COMMAND_KIND = "COMMAND"
 REACHABILITY_KIND = "REACHABILITY"
 PENDING_STATUS = "PENDING"
+COMPLETE_ATTEMPTS = 3
+COMPLETE_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=10)
+TRANSIENT_TRANSPORT_ERRORS = (
+    httpx.NetworkError,
+    httpx.TimeoutException,
+    httpx.ProxyError,
+    httpx.RemoteProtocolError,
+)
 
 
 class UnknownTaskKindError(exceptions.OstorlabError):
     """The task kind is not one the scanner runs."""
+
+
+def _is_transient_server_error(exception: BaseException) -> bool:
+    return (
+        isinstance(exception, base_runner.ResponseError)
+        and exception.status_code is not None
+        and exception.status_code >= 500
+    )
 
 
 def _creation_order(task: dict[str, Any]) -> tuple[str, int]:
@@ -37,14 +54,20 @@ class TaskHandler:
         self,
         runner: scanner_runner.ScannerAPIRunner,
         platform_endpoints: dict[str, str],
+        retry_wait: tenacity.wait.WaitBaseT = COMPLETE_RETRY_WAIT,
     ) -> None:
         self._runner = runner
         self._platform_endpoints = platform_endpoints
+        self._retry_wait = retry_wait
         self._worker: threading.Thread | None = None
+
+    def is_running(self) -> bool:
+        """Whether a batch of tasks is being processed, so restarting the scanner would cut it."""
+        return self._worker is not None and self._worker.is_alive() is True
 
     def poll(self) -> None:
         """Start processing the pending tasks, unless the previous batch is still running."""
-        if self._worker is not None and self._worker.is_alive() is True:
+        if self.is_running() is True:
             return
         self._worker = threading.Thread(
             target=self.process_pending_tasks, name="scanner-tasks", daemon=True
@@ -93,11 +116,22 @@ class TaskHandler:
             succeeded = False
             result = {"error": f"{type(e).__name__}: {e}"}
 
+        # Only pending tasks are fetched again, so a completion lost to a transient error is retried.
+        retrying = tenacity.Retrying(
+            stop=tenacity.stop_after_attempt(COMPLETE_ATTEMPTS),
+            wait=self._retry_wait,
+            retry=tenacity.retry_any(
+                tenacity.retry_if_exception(_is_transient_server_error),
+                tenacity.retry_if_exception_type(TRANSIENT_TRANSPORT_ERRORS),
+            ),
+            reraise=True,
+        )
         try:
-            self._runner.execute(
+            retrying(
+                self._runner.execute,
                 request=scanner_tasks.CompleteScannerTaskAPIRequest(
                     task_id=task_id, succeeded=succeeded, result=result
-                )
+                ),
             )
         except (base_runner.ResponseError, httpx.HTTPError) as e:
             logger.warning("Failed to complete scanner task %s: %s", task_id, e)
@@ -111,9 +145,13 @@ class TaskHandler:
             result = command_task.run_command(command=payload["command"])
             return command_task.is_successful(result), result
         if kind == REACHABILITY_KIND:
+            targets = payload.get("targets") or []
+            if isinstance(targets, list) is False or any(
+                isinstance(target, str) is False for target in targets
+            ):
+                raise ValueError("The reachability targets must be a list of strings.")
             result = reachability_task.run_reachability(
-                platform_endpoints=self._platform_endpoints,
-                targets=payload.get("targets") or [],
+                platform_endpoints=self._platform_endpoints, targets=targets
             )
             return reachability_task.is_successful(result), result
         raise UnknownTaskKindError(f"Unknown scanner task kind {kind!r}.")

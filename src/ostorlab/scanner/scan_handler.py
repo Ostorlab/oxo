@@ -155,11 +155,17 @@ class ScanHandler:
                 time.sleep(WAIT_CHECK_MESSAGES.seconds)
 
     def _update_if_idle(self, running_universes: int) -> None:
-        """Update oxo and restart on the new version, only while no scan runs on the host."""
+        """Update oxo and restart on the new version, only while no scan or scanner task runs."""
         if running_universes > 0:
             logger.debug(
                 "%s universe(s) running, postponing the oxo update.", running_universes
             )
+            return
+        if (
+            self._scanner_task_handler is not None
+            and self._scanner_task_handler.is_running() is True
+        ):
+            logger.debug("A scanner task is running, postponing the oxo update.")
             return
 
         self._next_update_check = (

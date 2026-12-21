@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
+import tenacity
 from pytest_mock import plugin
 
 from ostorlab.apis import scanner_tasks
@@ -352,3 +353,152 @@ def testProcessPendingTasks_whenTasksHaveCreatedTime_runsOldestCreatedFirst(
         "older",
         "newer",
     ]
+
+
+def _reachability_task(task_id: str, targets: Any) -> dict[str, Any]:
+    return {
+        "id": task_id,
+        "kind": "REACHABILITY",
+        "status": "PENDING",
+        "payload": json.dumps({"targets": targets}),
+    }
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [
+        "example.com",
+        ["example.com", 42],
+        {"host": "example.com"},
+    ],
+)
+def testProcessPendingTasks_whenReachabilityTargetsAreNotAListOfStrings_completesTaskAsFailed(
+    mocker: plugin.MockerFixture, targets: Any
+) -> None:
+    run_reachability = mocker.patch.object(reachability_task, "run_reachability")
+    runner = _runner(mocker, tasks=[_reachability_task("21", targets)])
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    run_reachability.assert_not_called()
+    completions = _completions(runner)
+    assert completions[0]["succeeded"] is False
+    assert completions[0]["result"]["error"] == (
+        "ValueError: The reachability targets must be a list of strings."
+    )
+
+
+def _completing_runner(
+    mocker: plugin.MockerFixture, completion_errors: list[Exception]
+) -> Any:
+    def _execute(request: Any) -> dict[str, Any]:
+        if isinstance(request, scanner_tasks.ScannerTasksAPIRequest):
+            return {"data": {"scannerTasks": [_reachability_task("22", [])]}}
+        if (
+            isinstance(request, scanner_tasks.CompleteScannerTaskAPIRequest)
+            and len(completion_errors) > 0
+        ):
+            raise completion_errors.pop(0)
+        return {"data": {}}
+
+    mocker.patch.object(
+        reachability_task,
+        "run_reachability",
+        return_value={"platform": [], "targets": []},
+    )
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = _execute
+    return runner
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        base_runner.ResponseError("Bad gateway", status_code=502),
+        httpx.ConnectError("unreachable"),
+        httpx.ReadTimeout("timed out"),
+    ],
+)
+def testProcessPendingTasks_whenCompletionFailsTransiently_retriesIt(
+    mocker: plugin.MockerFixture, error: Exception
+) -> None:
+    runner = _completing_runner(mocker, completion_errors=[error])
+    handler = task_handler.TaskHandler(
+        runner=runner,
+        platform_endpoints=PLATFORM_ENDPOINTS,
+        retry_wait=tenacity.wait_none(),
+    )
+
+    handler.process_pending_tasks()
+
+    assert len(_completions(runner)) == 2
+
+
+def testProcessPendingTasks_whenCompletionKeepsFailing_givesUpAfterTheLastAttempt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    errors: list[Exception] = [
+        base_runner.ResponseError("Bad gateway", status_code=502) for _ in range(10)
+    ]
+    runner = _completing_runner(mocker, completion_errors=errors)
+    handler = task_handler.TaskHandler(
+        runner=runner,
+        platform_endpoints=PLATFORM_ENDPOINTS,
+        retry_wait=tenacity.wait_none(),
+    )
+
+    handler.process_pending_tasks()
+
+    assert len(_completions(runner)) == task_handler.COMPLETE_ATTEMPTS
+
+
+def testProcessPendingTasks_whenCompletionIsRejected_doesNotRetry(
+    mocker: plugin.MockerFixture,
+) -> None:
+    runner = _completing_runner(
+        mocker,
+        completion_errors=[
+            base_runner.ResponseError("Task is not running", status_code=400)
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner,
+        platform_endpoints=PLATFORM_ENDPOINTS,
+        retry_wait=tenacity.wait_none(),
+    )
+
+    handler.process_pending_tasks()
+
+    assert len(_completions(runner)) == 1
+
+
+def testIsRunning_whileATaskRunsAndAfterIt_reportsTheWorkerState(
+    mocker: plugin.MockerFixture,
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+
+    def _process() -> None:
+        started.set()
+        release.wait(timeout=5)
+
+    mocker.patch.object(
+        task_handler.TaskHandler, "process_pending_tasks", side_effect=_process
+    )
+    handler = task_handler.TaskHandler(
+        runner=mocker.MagicMock(), platform_endpoints=PLATFORM_ENDPOINTS
+    )
+    assert handler.is_running() is False
+
+    handler.poll()
+    started.wait(timeout=5)
+    running = handler.is_running()
+    release.set()
+    assert handler._worker is not None
+    handler._worker.join(timeout=5)
+
+    assert running is True
+    assert handler.is_running() is False

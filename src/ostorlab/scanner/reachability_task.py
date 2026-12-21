@@ -30,7 +30,8 @@ def _check_dns(host: str) -> dict[str, Any]:
     started = time.monotonic()
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError as e:
+    # A host the idna codec cannot encode, like `example..com`, raises UnicodeError, a ValueError.
+    except (OSError, ValueError) as e:
         return _failed("dns", started, e)
     addresses = sorted({str(info[4][0]) for info in infos})
     return _passed("dns", started, addresses=addresses)
@@ -43,7 +44,7 @@ def _check_tcp(host: str, port: int) -> dict[str, Any]:
             (host, port), timeout=CHECK_TIMEOUT.total_seconds()
         ):
             pass
-    except OSError as e:
+    except (OSError, ValueError) as e:
         return _failed("tcp", started, e, port=port)
     return _passed("tcp", started, port=port)
 

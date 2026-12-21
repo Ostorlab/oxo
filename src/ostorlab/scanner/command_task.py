@@ -2,6 +2,7 @@
 
 import datetime
 import os
+import selectors
 import signal
 import subprocess
 import threading
@@ -13,13 +14,26 @@ from typing import Any
 COMMAND_TIMEOUT = datetime.timedelta(seconds=300)
 MAX_OUTPUT_BYTES = 64 * 1024
 READ_CHUNK_BYTES = 64 * 1024
+READERS_GRACE = datetime.timedelta(seconds=1)
 
 
-def _drain(stream: IO[bytes], max_bytes: int, captured: bytearray) -> None:
-    """Read the stream to its end, keeping its first bytes and one more to detect truncation."""
-    while chunk := os.read(stream.fileno(), READ_CHUNK_BYTES):
-        if len(captured) <= max_bytes:
-            captured.extend(chunk[: max_bytes + 1 - len(captured)])
+def _drain(
+    stream: IO[bytes], max_bytes: int, captured: bytearray, deadline: float
+) -> None:
+    """Read the stream until its end or the deadline, keeping its first bytes and one more.
+
+    The deadline stops the read even when a process out of reach keeps the stream open.
+    """
+    with selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        while (remaining := deadline - time.monotonic()) > 0:
+            if len(selector.select(timeout=remaining)) == 0:
+                continue
+            chunk = os.read(stream.fileno(), READ_CHUNK_BYTES)
+            if chunk == b"":
+                return
+            if len(captured) <= max_bytes:
+                captured.extend(chunk[: max_bytes + 1 - len(captured)])
 
 
 def _kill_group(process: subprocess.Popen[bytes]) -> None:
@@ -38,10 +52,13 @@ def run_command(
 
     Reader threads keep only the first bytes of each stream and discard the rest while the command
     runs, so a verbose command cannot fill the scanner memory or disk. The command runs in its own
-    session, so a timeout kills the processes it started too.
+    session, so a timeout kills the processes it started too; the readers stop shortly after the
+    timeout even when a process left that session and still holds the output open.
     """
     started = time.monotonic()
     deadline = started + timeout.total_seconds()
+    # The grace lets the readers collect the last output of the processes killed at the deadline.
+    readers_deadline = deadline + READERS_GRACE.total_seconds()
     timed_out = False
     outputs = (bytearray(), bytearray())
     with subprocess.Popen(
@@ -53,7 +70,11 @@ def run_command(
         start_new_session=True,
     ) as process:
         readers = [
-            threading.Thread(target=_drain, args=(stream, max_output_bytes, output))
+            threading.Thread(
+                target=_drain,
+                args=(stream, max_output_bytes, output, readers_deadline),
+                daemon=True,
+            )
             for stream, output in zip((process.stdout, process.stderr), outputs)
         ]
         for reader in readers:
@@ -70,7 +91,7 @@ def run_command(
         if any(reader.is_alive() for reader in readers):
             _kill_group(process)
             for reader in readers:
-                reader.join()
+                reader.join(timeout=max(readers_deadline - time.monotonic(), 0))
     stdout, stderr = outputs
     return {
         "exit_code": exit_code,
