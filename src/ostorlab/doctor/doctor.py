@@ -10,10 +10,12 @@ from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import host_size_check
 from ostorlab.doctor import ostorlab_services_check
+from ostorlab.doctor import scanner_check
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKS: list[check.Check] = [
+    scanner_check.check_scanner,
     account_check.check_account,
     docker_check.check_docker,
     disk_check.check_disk,
