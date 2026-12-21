@@ -1,12 +1,18 @@
 """Unit tests for the MultiAsset asset class."""
 
+from ostorlab.agent.message.proto.v3.asset.multi_asset import multi_asset_pb2
 from ostorlab.assets import android_store
 from ostorlab.assets import api_schema as api_schema_asset
 from ostorlab.assets import file as file_asset
 from ostorlab.assets import ipv4
 from ostorlab.assets import link as link_asset
+from ostorlab.assets import linux_deb
+from ostorlab.assets import linux_elf
+from ostorlab.assets import linux_rpm
 from ostorlab.assets import multi_asset
 from ostorlab.assets import repository as repository_asset
+from ostorlab.assets import windows_msi
+from ostorlab.assets import windows_pe
 
 
 def testMultiAsset_whenCreatedWithDefaults_hasEmptyNestedAssets() -> None:
@@ -102,3 +108,26 @@ def testMultiAsset_whenConvertedToString_listsNestedAssets() -> None:
         str(asset)
         == "MultiAsset: [Android Store: (a.b.c), Link https://ostorlab.co with method GET]"
     )
+
+
+def testMultiAsset_whenBinaryAssetsNested_serializesThemToProto() -> None:
+    """Binary assets nested in a multi asset reach the proto message fields."""
+    asset = multi_asset.MultiAsset(
+        linux_debs=[linux_deb.LinuxDeb(content_url="https://ostorlab.co/a.deb")],
+        linux_elfs=[linux_elf.LinuxElf(content=b"elf", path="/tmp/a.elf")],
+        linux_rpms=[linux_rpm.LinuxRpm(content_url="https://ostorlab.co/a.rpm")],
+        windows_msis=[windows_msi.WindowsMsi(content_url="https://ostorlab.co/a.msi")],
+        windows_pes=[windows_pe.WindowsPe(content=b"pe", path="a.exe")],
+    )
+
+    message = multi_asset_pb2.Message()
+    message.ParseFromString(asset.to_proto())
+
+    assert len([a for a in asset.nested_assets() if a is not None]) == 5
+    assert message.linux_debs[0].content_url == "https://ostorlab.co/a.deb"
+    assert message.linux_elfs[0].content == b"elf"
+    assert message.linux_elfs[0].path == "/tmp/a.elf"
+    assert message.linux_rpms[0].content_url == "https://ostorlab.co/a.rpm"
+    assert message.windows_msis[0].content_url == "https://ostorlab.co/a.msi"
+    assert message.windows_pes[0].content == b"pe"
+    assert message.windows_pes[0].path == "a.exe"
