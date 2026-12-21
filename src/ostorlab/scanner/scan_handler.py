@@ -74,7 +74,7 @@ class ScanHandler:
         self._state_reporter = state_reporter
         # Checks run before taking a scan, None to take scans without checking the machine.
         self._doctor_checks = doctor_checks
-        self._next_doctor_check = time.monotonic()
+        self._next_doctor_check = 0.0
         self._doctor_passed = True
         self._auto_updater = auto_updater.AutoUpdater()
         self._auto_update = auto_update
