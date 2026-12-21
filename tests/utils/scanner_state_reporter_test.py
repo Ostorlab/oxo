@@ -1,5 +1,7 @@
 """Testing module for the scanner state reporter class."""
 
+import json
+
 import pytest_mock
 
 from ostorlab.utils import scanner_state_reporter
@@ -66,3 +68,80 @@ def testScannerIdProperty_whenAccessed_returnsConstructorValue() -> None:
     )
 
     assert report.scanner_id == "GGBD-DJJD-DKJK-DJDD"
+
+
+_DOCTOR_RESULTS = [
+    {
+        "name": "Disk",
+        "status": "error",
+        "summary": "18 GB free",
+        "details": ["/var/lib/docker: 18 GB free"],
+        "fix": "Grow the disk.",
+    }
+]
+
+
+def testReport_withDoctorResults_sendsThemUppercased(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.return_value = {"data": {}}
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+    reporter.doctor_results = _DOCTOR_RESULTS
+
+    reporter.report()
+
+    request = runner_mock.return_value.execute.call_args.args[0]
+    sent = json.loads(request.data["variables"])["scannerState"]["doctorResults"]
+    assert sent == [
+        {
+            "name": "Disk",
+            "status": "ERROR",
+            "summary": "18 GB free",
+            "details": ["/var/lib/docker: 18 GB free"],
+            "fix": "Grow the disk.",
+        }
+    ]
+
+
+def testReport_whenPlatformRefusesDoctorResults_resendsTheStateWithoutThem(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.side_effect = [
+        {"errors": [{"message": "Unknown field 'doctorResults'"}]},
+        {"data": {}},
+    ]
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+    reporter.doctor_results = _DOCTOR_RESULTS
+
+    reporter.report()
+
+    assert runner_mock.return_value.execute.call_count == 2
+    retry = runner_mock.return_value.execute.call_args_list[1].args[0]
+    assert "doctorResults" not in json.loads(retry.data["variables"])["scannerState"]
+
+
+def testReport_withoutDoctorResults_doesNotSendTheField(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.return_value = {"data": {}}
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+
+    reporter.report()
+
+    request = runner_mock.return_value.execute.call_args.args[0]
+    assert "doctorResults" not in json.loads(request.data["variables"])["scannerState"]

@@ -11,6 +11,7 @@ from pytest_mock import plugin
 
 from ostorlab import auto_updater
 from ostorlab.apis.runners import runner as base_runner
+from ostorlab.doctor import check as doctor_check
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.runtimes.local import snapshot
@@ -783,3 +784,97 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
 
     get_update_mock.assert_not_called()
     runner.execute.assert_called_once()
+
+
+def _doctor_error() -> doctor_check.CheckResult:
+    return doctor_check.CheckResult(
+        name="Docker",
+        status=doctor_check.Status.ERROR,
+        summary="Docker is not running",
+        fix="Start Docker.",
+    )
+
+
+def _doctor_ok() -> doctor_check.CheckResult:
+    return doctor_check.CheckResult(
+        name="Docker", status=doctor_check.Status.OK, summary="swarm active"
+    )
+
+
+def _handler_with_doctor(
+    mocker: plugin.MockerFixture, checks: list[doctor_check.Check]
+) -> tuple[scan_handler.ScanHandler, Any]:
+    docker_client = mocker.MagicMock()
+    docker_client.services.list.return_value = []
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=docker_client
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    report_mock = mocker.patch.object(state_reporter, "report")
+    handler = scan_handler.ScanHandler(
+        state_reporter=state_reporter, doctor_checks=checks
+    )
+    return handler, report_mock
+
+
+def testHandleMessages_whenDoctorFindsAProblem_doesNotReserveAndReportsIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    handler, report_mock = _handler_with_doctor(mocker, [_doctor_error])
+    reserve_mock = mocker.patch.object(handler, "_reserve_single_scan")
+    mocker.patch.object(handler, "_fetch_available_scans", return_value=[{"id": 1}])
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.time.sleep",
+        side_effect=[None, RuntimeError("stop")],
+    )
+
+    with pytest.raises(RuntimeError, match="stop"):
+        handler.handle_messages(runner=mocker.MagicMock())
+
+    reserve_mock.assert_not_called()
+    report_mock.assert_called_once()
+    assert handler._state_reporter.doctor_results == [
+        {
+            "name": "Docker",
+            "status": "error",
+            "summary": "Docker is not running",
+            "details": [],
+            "fix": "Start Docker.",
+        }
+    ]
+
+
+def testHandleMessages_whenDoctorPasses_reservesTheScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    handler, report_mock = _handler_with_doctor(mocker, [_doctor_ok])
+    reserve_mock = mocker.patch.object(
+        handler, "_reserve_single_scan", side_effect=RuntimeError("stop")
+    )
+    mocker.patch.object(handler, "_fetch_available_scans", return_value=[{"id": 1}])
+
+    with pytest.raises(RuntimeError, match="stop"):
+        handler.handle_messages(runner=mocker.MagicMock())
+
+    reserve_mock.assert_called_once()
+    report_mock.assert_not_called()
+
+
+def testIsMachineReady_whileAProblemIsFresh_doesNotRunTheChecksAgain(
+    mocker: plugin.MockerFixture,
+) -> None:
+    calls: list[int] = []
+
+    def counting_error() -> doctor_check.CheckResult:
+        calls.append(1)
+        return _doctor_error()
+
+    handler, _ = _handler_with_doctor(mocker, [counting_error])
+    handler._is_machine_ready()
+
+    ready = handler._is_machine_ready()
+
+    assert ready is False
+    assert len(calls) == 1
