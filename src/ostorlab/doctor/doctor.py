@@ -6,12 +6,14 @@ from collections.abc import Sequence
 from ostorlab.doctor import check
 from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
+from ostorlab.doctor import host_size_check
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHECKS: list[check.Check] = [
     docker_check.check_docker,
     disk_check.check_disk,
+    host_size_check.check_host_size,
 ]
 
 
