@@ -6,6 +6,7 @@ from collections.abc import Sequence
 import click
 from rich import text as rich_text
 
+from ostorlab import configuration_manager as config_manager
 from ostorlab.cli import console as cli_console
 from ostorlab.cli.rootcli import rootcli
 from ostorlab.doctor import check
@@ -50,18 +51,41 @@ def render(results: Sequence[check.CheckResult]) -> None:
 
 @rootcli.command()
 @click.option(
+    "--scanner-id",
+    help="The scanner identifier, to also check the scanner setup.",
+    required=False,
+)
+@click.option(
+    "--target",
+    "targets",
+    multiple=True,
+    help="A URL the scans will reach, tested from this machine and from a container. Can be repeated.",
+)
+@click.option(
     "--json",
     "as_json",
     is_flag=True,
     default=False,
     help="Print the results as JSON.",
 )
-def doctor(as_json: bool) -> None:
+@click.pass_context
+def doctor(
+    ctx: click.core.Context,
+    scanner_id: str | None,
+    targets: tuple[str, ...],
+    as_json: bool,
+) -> None:
     """Check that this machine can run scans, and show how to fix what is missing.
 
     Exits with code 1 when a problem blocks scans.
     """
-    results = doctor_runner.run_checks()
+    context = check.Context(
+        api_key=config_manager.ConfigurationManager().api_key
+        or (ctx.obj or {}).get("api_key"),
+        scanner_id=scanner_id,
+        targets=targets,
+    )
+    results = doctor_runner.run_checks(context)
     if as_json is True:
         click.echo(json.dumps([result.to_dict() for result in results], indent=2))
     else:
