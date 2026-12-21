@@ -1,7 +1,6 @@
 """Unittest for cloud runtime."""
 
 import io
-import typing
 
 import pytest
 import pytest_httpx
