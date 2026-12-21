@@ -19,6 +19,7 @@ from ostorlab.cli.scan.run.assets import ios_store
 from ostorlab.cli.scan.run.assets import ios_testflight
 from ostorlab.cli.scan.run.assets import ip
 from ostorlab.cli.scan.run.assets import link
+from ostorlab.cli.scan.run.assets import linux_alpine
 from ostorlab.cli.scan.run.assets import linux_deb
 from ostorlab.cli.scan.run.assets import linux_elf
 from ostorlab.cli.scan.run.assets import linux_rpm
@@ -51,6 +52,7 @@ __all__ = (
     "ios_testflight",
     "ip",
     "link",
+    "linux_alpine",
     "linux_deb",
     "linux_elf",
     "linux_rpm",

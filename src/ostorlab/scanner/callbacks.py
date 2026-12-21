@@ -36,6 +36,7 @@ from ostorlab.assets import ios_testflight
 from ostorlab.assets import ipv4
 from ostorlab.assets import ipv6
 from ostorlab.assets import link as link_asset
+from ostorlab.assets import linux_alpine
 from ostorlab.assets import linux_deb
 from ostorlab.assets import linux_elf
 from ostorlab.assets import linux_rpm
@@ -80,6 +81,7 @@ _FILE_ASSET_CLASSES: dict[str, _FileAssetFactory] = {
     "LinuxElfAssetType": linux_elf.LinuxElf,
     "LinuxDebAssetType": linux_deb.LinuxDeb,
     "LinuxRpmAssetType": linux_rpm.LinuxRpm,
+    "LinuxAlpineAssetType": linux_alpine.LinuxAlpine,
     "WindowsPeAssetType": windows_pe.WindowsPe,
     "WindowsMsiAssetType": windows_msi.WindowsMsi,
     "IosIpaAssetType": ios_ipa.IOSIpa,
