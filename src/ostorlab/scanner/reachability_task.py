@@ -206,8 +206,10 @@ def check_endpoint(name: str, url: str) -> dict[str, Any]:
     return {"name": name, "url": url, "checks": _check_url(url, is_platform=True)}
 
 
-def _run_checks(pending: queue.SimpleQueue[PendingCheck], deadline: float) -> None:
-    while time.monotonic() < deadline:
+def _run_checks(
+    pending: queue.SimpleQueue[PendingCheck], stopped: threading.Event
+) -> None:
+    while stopped.is_set() is False:
         try:
             future, check = pending.get_nowait()
         except queue.Empty:
@@ -216,6 +218,7 @@ def _run_checks(pending: queue.SimpleQueue[PendingCheck], deadline: float) -> No
             future.set_result(check())
         # Runs in its own thread: the error is raised again where the result is read.
         except Exception as e:  # noqa: BLE001
+            stopped.set()
             future.set_exception(e)
 
 
@@ -250,11 +253,12 @@ def run_reachability(
     pending: queue.SimpleQueue[PendingCheck] = queue.SimpleQueue()
     for pending_check in zip(results, checks):
         pending.put(pending_check)
+    stopped = threading.Event()
     # Daemon threads, unlike those of ThreadPoolExecutor, do not hold back the exit of the scanner.
     for _ in range(min(MAX_CONCURRENT_CHECKS, len(checks))):
         threading.Thread(
             target=_run_checks,
-            args=(pending, started + TASK_TIMEOUT.total_seconds()),
+            args=(pending, stopped),
             daemon=True,
         ).start()
     futures.wait(
@@ -262,6 +266,7 @@ def run_reachability(
         timeout=TASK_TIMEOUT.total_seconds(),
         return_when=futures.FIRST_EXCEPTION,
     )
+    stopped.set()
     target_results = results[len(platform_endpoints) :]
     return {
         "platform": [
