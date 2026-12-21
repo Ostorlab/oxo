@@ -783,3 +783,68 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
 
     get_update_mock.assert_not_called()
     runner.execute.assert_called_once()
+
+
+def testHandleMessages_whenHostIsFull_stillPollsScannerTasks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        scan_handler.ScanHandler, "_count_running_universes", return_value=1
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.time.sleep",
+        side_effect=[None, RuntimeError("stop")],
+    )
+    fetch_scans = mocker.patch.object(
+        scan_handler.ScanHandler, "_fetch_available_scans"
+    )
+    scanner_task_handler = mocker.MagicMock()
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD",
+        hostname="test-host",
+        ip="192.168.0.1",
+    )
+    scan_handler_instance = scan_handler.ScanHandler(
+        state_reporter=state_reporter,
+        max_concurrent_scans=1,
+        scanner_task_handler=scanner_task_handler,
+    )
+
+    with pytest.raises(RuntimeError, match="stop"):
+        scan_handler_instance.handle_messages(mocker.MagicMock())
+
+    assert scanner_task_handler.poll.call_count == 2
+    fetch_scans.assert_not_called()
+
+
+def testStartScanLoop_whenStarted_checksTheEndpointsItUsesInReachabilityTasks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.scanner_conf.ScannerConfig.from_json",
+        return_value=mocker.MagicMock(
+            api_key="scanner-key", scan_resource_requirements={}
+        ),
+    )
+    mocker.patch("docker.from_env")
+    mocker.patch.object(scan_handler.ScanHandler, "handle_messages")
+    task_handler_mock = mocker.patch(
+        "ostorlab.scanner.scan_handler.task_handler.TaskHandler"
+    )
+
+    scan_handler.start_scan_loop(
+        api_key="api-key",
+        scanner_id="scanner-id",
+        state_reporter=mocker.MagicMock(),
+        api_url="https://re.example.com/apis/graphql",
+        scanner_url="https://se.example.com/orchestrator/graphql",
+    )
+
+    assert task_handler_mock.call_args.kwargs["platform_endpoints"] == {
+        "reporting_engine_api": "https://re.example.com/apis/graphql",
+        "scanning_engine_api": "https://se.example.com/orchestrator/graphql",
+        "container_registry": "https://registry-1.docker.io/v2/",
+    }
