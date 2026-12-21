@@ -22,13 +22,8 @@ from ostorlab.assets import ip as ip_asset
 from ostorlab.assets import ipv4 as ipv4_asset
 from ostorlab.assets import ipv6 as ipv6_asset
 from ostorlab.assets import link as link_asset
-from ostorlab.assets import linux_deb as linux_deb_asset
-from ostorlab.assets import linux_elf as linux_elf_asset
-from ostorlab.assets import linux_rpm as linux_rpm_asset
 from ostorlab.assets import repository as repository_asset
 from ostorlab.assets import repository_archive as repository_archive_asset
-from ostorlab.assets import windows_msi as windows_msi_asset
-from ostorlab.assets import windows_pe as windows_pe_asset
 
 MOBILE_ASSET_FIELDS: frozenset[str] = frozenset(
     {
@@ -97,15 +92,6 @@ class MultiAsset(asset.Asset):
     api_schemas: list[api_schema_asset.ApiSchema] = dataclasses.field(
         default_factory=list
     )
-    linux_debs: list[linux_deb_asset.LinuxDeb] = dataclasses.field(default_factory=list)
-    linux_elfs: list[linux_elf_asset.LinuxElf] = dataclasses.field(default_factory=list)
-    linux_rpms: list[linux_rpm_asset.LinuxRpm] = dataclasses.field(default_factory=list)
-    windows_msis: list[windows_msi_asset.WindowsMsi] = dataclasses.field(
-        default_factory=list
-    )
-    windows_pes: list[windows_pe_asset.WindowsPe] = dataclasses.field(
-        default_factory=list
-    )
 
     def __str__(self) -> str:
         nested_assets = [
@@ -116,7 +102,6 @@ class MultiAsset(asset.Asset):
         return f"MultiAsset: [{', '.join(nested_assets)}]"
 
     def nested_assets(self) -> list[asset.Asset | None]:
-        """Return every nested asset, with None for the unset single-value fields."""
         return [
             *self.files,
             self.android_store,
@@ -137,11 +122,6 @@ class MultiAsset(asset.Asset):
             *self.ipv4s,
             *self.ipv6s,
             *self.api_schemas,
-            *self.linux_debs,
-            *self.linux_elfs,
-            *self.linux_rpms,
-            *self.windows_msis,
-            *self.windows_pes,
         ]
 
     @property
