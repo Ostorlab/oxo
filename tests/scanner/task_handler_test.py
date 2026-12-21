@@ -3,7 +3,6 @@
 import json
 import sys
 import threading
-import time
 from typing import Any
 
 import httpx
@@ -503,34 +502,76 @@ def testProcessPendingTasks_whenCompletionIsRejected_doesNotRetry(
     assert len(_completions(runner)) == 1
 
 
-def testIsRunning_whileATaskRunsAndAfterIt_reportsTheWorkerState(
+def testPause_whileATaskRuns_isRefusedUntilTheTaskCompletes(
     mocker: plugin.MockerFixture,
 ) -> None:
     started = threading.Event()
     release = threading.Event()
 
-    def _process() -> None:
+    def _run_reachability(**kwargs: Any) -> dict[str, Any]:
         started.set()
         release.wait(timeout=5)
+        return {"platform": [], "targets": []}
 
     mocker.patch.object(
-        task_handler.TaskHandler, "process_pending_tasks", side_effect=_process
+        reachability_task, "run_reachability", side_effect=_run_reachability
     )
+    runner = _runner(mocker, tasks=[_reachability_task("23", [])])
     handler = task_handler.TaskHandler(
-        runner=mocker.MagicMock(), platform_endpoints=PLATFORM_ENDPOINTS
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
     )
-    assert handler.is_running() is False
+    worker = threading.Thread(target=handler.process_pending_tasks)
+
+    worker.start()
+    started.wait(timeout=5)
+    with handler.pause() as paused_during_task:
+        pass
+    release.set()
+    worker.join(timeout=5)
+    with handler.pause() as paused_after_task:
+        pass
+
+    assert paused_during_task is False
+    assert paused_after_task is True
+
+
+def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        reachability_task,
+        "run_reachability",
+        return_value={"platform": [], "targets": []},
+    )
+    fetching = threading.Event()
+    fetched = threading.Event()
+    claimed = threading.Event()
+
+    def _execute(request: Any) -> dict[str, Any]:
+        if isinstance(request, scanner_tasks.ScannerTasksAPIRequest):
+            fetching.set()
+            fetched.wait(timeout=5)
+            return {"data": {"scannerTasks": [_reachability_task("24", [])]}}
+        if isinstance(request, scanner_tasks.ClaimScannerTaskAPIRequest):
+            claimed.set()
+        return {"data": {}}
+
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = _execute
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
 
     handler.poll()
-    started.wait(timeout=5)
-    running = handler.is_running()
-    release.set()
-    deadline = time.monotonic() + 5
-    while handler.is_running() is True and time.monotonic() < deadline:
-        time.sleep(0.01)
+    fetching.wait(timeout=5)
+    with handler.pause() as paused:
+        fetched.set()
+        claimed_during_pause = claimed.wait(timeout=0.3)
+    claimed_after_pause = claimed.wait(timeout=5)
 
-    assert running is True
-    assert handler.is_running() is False
+    assert paused is True
+    assert claimed_during_pause is False
+    assert claimed_after_pause is True
 
 
 @pytest.mark.parametrize("payload", [{}, {"command": ["ls", "-la"]}, {"command": " "}])

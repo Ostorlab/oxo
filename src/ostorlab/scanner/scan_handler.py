@@ -161,13 +161,17 @@ class ScanHandler:
                 "%s universe(s) running, postponing the oxo update.", running_universes
             )
             return
-        if (
-            self._scanner_task_handler is not None
-            and self._scanner_task_handler.is_running() is True
-        ):
-            logger.debug("A scanner task is running, postponing the oxo update.")
+        if self._scanner_task_handler is None:
+            self._update()
             return
+        with self._scanner_task_handler.pause() as paused:
+            if paused is False:
+                logger.debug("A scanner task is running, postponing the oxo update.")
+                return
+            self._update()
 
+    def _update(self) -> None:
+        """Install the latest oxo version, if any, and restart on it."""
         self._next_update_check = (
             time.monotonic() + AUTO_UPDATE_INTERVAL.total_seconds()
         )

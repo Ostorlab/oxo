@@ -1,8 +1,10 @@
 """Pulls the tasks the platform queues for the scanner and runs them one at a time, beside the scans."""
 
+import contextlib
 import json
 import logging
 import threading
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -71,14 +73,25 @@ class TaskHandler:
         self._platform_endpoints = platform_endpoints
         self._retry_wait = retry_wait
         self._worker: threading.Thread | None = None
+        # Held from before a task is claimed until it is completed.
+        self._task_lock = threading.Lock()
 
-    def is_running(self) -> bool:
-        """Whether a batch of tasks is being processed, so restarting the scanner would cut it."""
-        return self._worker is not None and self._worker.is_alive() is True
+    @contextlib.contextmanager
+    def pause(self) -> Iterator[bool]:
+        """Keep the handler from claiming tasks inside the context, so the scanner can restart.
+
+        Yields False, without waiting, when a task is already running.
+        """
+        paused = self._task_lock.acquire(blocking=False)
+        try:
+            yield paused
+        finally:
+            if paused is True:
+                self._task_lock.release()
 
     def poll(self) -> None:
         """Start processing the pending tasks, unless the previous batch is still running."""
-        if self.is_running() is True:
+        if self._worker is not None and self._worker.is_alive() is True:
             return
         self._worker = threading.Thread(
             target=self.process_pending_tasks, name="scanner-tasks", daemon=True
@@ -88,7 +101,8 @@ class TaskHandler:
     def process_pending_tasks(self) -> None:
         """Claim and run the pending tasks, oldest first."""
         for task in sorted(self._fetch_pending_tasks(), key=_creation_order):
-            self._process_task(task)
+            with self._task_lock:
+                self._process_task(task)
 
     def _fetch_pending_tasks(self) -> list[dict[str, Any]]:
         try:
