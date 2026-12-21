@@ -1,0 +1,65 @@
+"""Doctor check of the Ostorlab and Docker Hub endpoints the scanner needs."""
+
+from ostorlab.apis.runners import authenticated_runner
+from ostorlab.apis.runners import scanner_runner
+from ostorlab.doctor import check
+from ostorlab.doctor import network
+
+NAME = "Ostorlab services"
+DOCKER_HUB_REGISTRY_URL = "https://registry-1.docker.io/v2/"
+DOCKER_HUB_AUTH_URL = "https://auth.docker.io/token"
+
+
+def endpoints(context: check.Context) -> dict[str, str]:
+    """The endpoints the scanner and its agents reach, by name."""
+    return {
+        "Ostorlab API": context.api_url
+        or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
+        "Ostorlab scanner API": context.scanner_url
+        or scanner_runner.SCANNER_GRAPHQL_ENDPOINT,
+        "Docker Hub registry": DOCKER_HUB_REGISTRY_URL,
+        "Docker Hub authentication": DOCKER_HUB_AUTH_URL,
+    }
+
+
+def check_ostorlab_services(context: check.Context) -> check.CheckResult:
+    """Check that every endpoint answers from this machine, and that HTTPS is not intercepted."""
+    details = []
+    blocked = []
+    intercepted = []
+    for name, url in endpoints(context).items():
+        result = network.probe_from_host(url)
+        if result.reachable is True:
+            details.append(f"✓ {name} ({network.host_port(url)})")
+            continue
+        details.append(f"✗ {name} ({network.host_port(url)}): {result.error}")
+        if result.tls_intercepted is True:
+            intercepted.append(network.host_port(url))
+        else:
+            blocked.append(network.host_port(url))
+
+    if len(blocked) == 0 and len(intercepted) == 0:
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.OK,
+            summary=f"{len(details)} endpoints reachable",
+            details=details,
+        )
+    fixes = []
+    if len(blocked) > 0:
+        fixes.append(
+            f"Allow outbound HTTPS to {', '.join(blocked)}. Behind a proxy, set HTTPS_PROXY for the scanner "
+            "and configure the same proxy for the Docker daemon."
+        )
+    if len(intercepted) > 0:
+        fixes.append(
+            f"Exclude {', '.join(intercepted)} from HTTPS inspection: the scanner does not trust the proxy's "
+            "certificate."
+        )
+    return check.CheckResult(
+        name=NAME,
+        status=check.Status.ERROR,
+        summary=f"{len(blocked) + len(intercepted)} of {len(details)} endpoints not reachable",
+        details=details,
+        fix=" ".join(fixes),
+    )

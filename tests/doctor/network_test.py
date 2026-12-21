@@ -1,0 +1,80 @@
+"""Unit tests for the doctor network probes."""
+
+import ssl
+
+import httpx
+import pytest
+from docker import errors
+from pytest_mock import plugin
+
+from ostorlab.doctor import network
+
+
+def testProbeFromHost_whenServerAnswers_isReachable(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch("ostorlab.doctor.network.httpx.get", return_value=mocker.MagicMock())
+
+    result = network.probe_from_host("https://api.example.com/graphql")
+
+    assert result.reachable is True
+
+
+def testProbeFromHost_whenCertificateNotTrusted_reportsTlsInterception(
+    mocker: plugin.MockerFixture,
+) -> None:
+    error = httpx.ConnectError("handshake failed")
+    error.__cause__ = ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")
+    mocker.patch("ostorlab.doctor.network.httpx.get", side_effect=error)
+
+    result = network.probe_from_host("https://api.example.com/graphql")
+
+    assert result.reachable is False
+    assert result.tls_intercepted is True
+
+
+def testProbeFromHost_whenTimeout_reportsIt(mocker: plugin.MockerFixture) -> None:
+    mocker.patch(
+        "ostorlab.doctor.network.httpx.get",
+        side_effect=httpx.ConnectTimeout("timed out"),
+    )
+
+    result = network.probe_from_host("https://api.example.com/graphql")
+
+    assert result.reachable is False
+    assert result.error == "the connection times out"
+    assert result.tls_intercepted is False
+
+
+def testHostPort_withAndWithoutPort_returnsFirewallNotation() -> None:
+    assert network.host_port("https://api.example.com/graphql") == "api.example.com:443"
+    assert network.host_port("http://10.0.0.5:8080/") == "10.0.0.5:8080"
+
+
+def testProbeFromContainer_parsesCurlExitCodes(mocker: plugin.MockerFixture) -> None:
+    client = mocker.MagicMock()
+    client.containers.run.return_value = (
+        b"0 https://api.example.com/\n28 http://10.0.0.5/\n"
+    )
+    mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
+
+    results = network.probe_from_container(
+        ["https://api.example.com/", "http://10.0.0.5/"]
+    )
+
+    assert results["https://api.example.com/"].reachable is True
+    assert results["http://10.0.0.5/"].reachable is False
+    assert results["http://10.0.0.5/"].error == "the connection times out"
+    entrypoint = client.containers.run.call_args.kwargs["entrypoint"]
+    assert entrypoint[-2:] == ["https://api.example.com/", "http://10.0.0.5/"]
+
+
+def testProbeFromContainer_whenDockerFails_raisesContainerProbeError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    client = mocker.MagicMock()
+    client.containers.run.side_effect = errors.ImageNotFound("no image")
+    mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
+
+    with pytest.raises(network.ContainerProbeError):
+        network.probe_from_container(["https://api.example.com/"])
