@@ -276,7 +276,11 @@ def run_reachability(
             args=(pending, started + TASK_TIMEOUT.total_seconds()),
             daemon=True,
         ).start()
-    futures.wait(results, timeout=TASK_TIMEOUT.total_seconds())
+    futures.wait(
+        results,
+        timeout=TASK_TIMEOUT.total_seconds(),
+        return_when=futures.FIRST_EXCEPTION,
+    )
     target_results = results[len(platform_endpoints) :]
     return {
         "platform": [
