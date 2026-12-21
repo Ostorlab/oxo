@@ -17,7 +17,12 @@ from ostorlab.agent.message.proto.v3.asset.file.harmonyos.app import app_pb2 as 
 from ostorlab.agent.message.proto.v3.asset.file.harmonyos.hap import hap_pb2 as _hap_pb2
 from ostorlab.agent.message.proto.v3.asset.file.harmonyos.rpk import rpk_pb2 as _rpk_pb2
 from ostorlab.agent.message.proto.v3.asset.file.ios.ipa import ipa_pb2 as _ipa_pb2
+from ostorlab.agent.message.proto.v3.asset.file.linux.deb import deb_pb2 as _deb_pb2
+from ostorlab.agent.message.proto.v3.asset.file.linux.elf import elf_pb2 as _elf_pb2
+from ostorlab.agent.message.proto.v3.asset.file.linux.rpm import rpm_pb2 as _rpm_pb2
 from ostorlab.agent.message.proto.v3.asset.file.repository_archive import repository_archive_pb2 as _repository_archive_pb2
+from ostorlab.agent.message.proto.v3.asset.file.windows.msi import msi_pb2 as _msi_pb2
+from ostorlab.agent.message.proto.v3.asset.file.windows.pe import pe_pb2 as _pe_pb2
 from ostorlab.agent.message.proto.v3.asset.ip import ip_pb2 as _ip_pb2
 from ostorlab.agent.message.proto.v3.asset.ip.v4 import v4_pb2 as _v4_pb2
 from ostorlab.agent.message.proto.v3.asset.ip.v6 import v6_pb2 as _v6_pb2
@@ -60,6 +65,11 @@ class Message(_message.Message):
     IPV4S_FIELD_NUMBER: _builtins.int
     IPV6S_FIELD_NUMBER: _builtins.int
     API_SCHEMAS_FIELD_NUMBER: _builtins.int
+    LINUX_DEBS_FIELD_NUMBER: _builtins.int
+    LINUX_ELFS_FIELD_NUMBER: _builtins.int
+    LINUX_RPMS_FIELD_NUMBER: _builtins.int
+    WINDOWS_MSIS_FIELD_NUMBER: _builtins.int
+    WINDOWS_PES_FIELD_NUMBER: _builtins.int
     @_builtins.property
     def files(self) -> _containers.RepeatedCompositeFieldContainer[_file_pb2.Message]: ...
     @_builtins.property
@@ -98,6 +108,16 @@ class Message(_message.Message):
     def ipv6s(self) -> _containers.RepeatedCompositeFieldContainer[_v6_pb2.Message]: ...
     @_builtins.property
     def api_schemas(self) -> _containers.RepeatedCompositeFieldContainer[_api_schema_pb2.Message]: ...
+    @_builtins.property
+    def linux_debs(self) -> _containers.RepeatedCompositeFieldContainer[_deb_pb2.Message]: ...
+    @_builtins.property
+    def linux_elfs(self) -> _containers.RepeatedCompositeFieldContainer[_elf_pb2.Message]: ...
+    @_builtins.property
+    def linux_rpms(self) -> _containers.RepeatedCompositeFieldContainer[_rpm_pb2.Message]: ...
+    @_builtins.property
+    def windows_msis(self) -> _containers.RepeatedCompositeFieldContainer[_msi_pb2.Message]: ...
+    @_builtins.property
+    def windows_pes(self) -> _containers.RepeatedCompositeFieldContainer[_pe_pb2.Message]: ...
     def __init__(
         self,
         *,
@@ -120,10 +140,15 @@ class Message(_message.Message):
         ipv4s: _abc.Iterable[_v4_pb2.Message] | None = ...,
         ipv6s: _abc.Iterable[_v6_pb2.Message] | None = ...,
         api_schemas: _abc.Iterable[_api_schema_pb2.Message] | None = ...,
+        linux_debs: _abc.Iterable[_deb_pb2.Message] | None = ...,
+        linux_elfs: _abc.Iterable[_elf_pb2.Message] | None = ...,
+        linux_rpms: _abc.Iterable[_rpm_pb2.Message] | None = ...,
+        windows_msis: _abc.Iterable[_msi_pb2.Message] | None = ...,
+        windows_pes: _abc.Iterable[_pe_pb2.Message] | None = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["android_aab", b"android_aab", "android_apk", b"android_apk", "android_store", b"android_store", "harmonyos_aab", b"harmonyos_aab", "harmonyos_apk", b"harmonyos_apk", "harmonyos_app", b"harmonyos_app", "harmonyos_hap", b"harmonyos_hap", "harmonyos_rpk", b"harmonyos_rpk", "harmonyos_store", b"harmonyos_store", "ios_ipa", b"ios_ipa", "ios_store", b"ios_store", "mobile_asset", b"mobile_asset"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["android_aab", b"android_aab", "android_apk", b"android_apk", "android_store", b"android_store", "api_schemas", b"api_schemas", "files", b"files", "harmonyos_aab", b"harmonyos_aab", "harmonyos_apk", b"harmonyos_apk", "harmonyos_app", b"harmonyos_app", "harmonyos_hap", b"harmonyos_hap", "harmonyos_rpk", b"harmonyos_rpk", "harmonyos_store", b"harmonyos_store", "ios_ipa", b"ios_ipa", "ios_store", b"ios_store", "ips", b"ips", "ipv4s", b"ipv4s", "ipv6s", b"ipv6s", "mobile_asset", b"mobile_asset", "repositories", b"repositories", "repository_archives", b"repository_archives", "urls", b"urls"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["android_aab", b"android_aab", "android_apk", b"android_apk", "android_store", b"android_store", "api_schemas", b"api_schemas", "files", b"files", "harmonyos_aab", b"harmonyos_aab", "harmonyos_apk", b"harmonyos_apk", "harmonyos_app", b"harmonyos_app", "harmonyos_hap", b"harmonyos_hap", "harmonyos_rpk", b"harmonyos_rpk", "harmonyos_store", b"harmonyos_store", "ios_ipa", b"ios_ipa", "ios_store", b"ios_store", "ips", b"ips", "ipv4s", b"ipv4s", "ipv6s", b"ipv6s", "linux_debs", b"linux_debs", "linux_elfs", b"linux_elfs", "linux_rpms", b"linux_rpms", "mobile_asset", b"mobile_asset", "repositories", b"repositories", "repository_archives", b"repository_archives", "urls", b"urls", "windows_msis", b"windows_msis", "windows_pes", b"windows_pes"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     _WhichOneofReturnType_mobile_asset: _TypeAlias = _typing.Literal["android_store", "ios_store", "android_apk", "android_aab", "ios_ipa", "harmonyos_store", "harmonyos_aab", "harmonyos_apk", "harmonyos_hap", "harmonyos_app", "harmonyos_rpk"]  # noqa: Y015
     _WhichOneofArgType_mobile_asset: _TypeAlias = _typing.Literal["mobile_asset", b"mobile_asset"]  # noqa: Y015
