@@ -182,7 +182,14 @@ def _configure_gcp_logging(gcp_logging_credential: str | None, scanner_id: str) 
 
 def _start_periodic_persist_state(
     state_reporter: scanner_state_reporter.ScannerStateReporter,
+    api_key: str | None = None,
+    api_url: str | None = None,
 ) -> NoReturn:
+    # Runs in this background thread so that a slow check never delays the scan loop.
+    try:
+        _run_doctor_at_start(state_reporter, api_key=api_key, api_url=api_url)
+    except Exception:
+        logger.exception("The doctor could not run, the scanner goes on without it.")
     while True:
         try:
             state_reporter.report()
@@ -332,9 +339,18 @@ def _load_snapshot_settings(
 
 def _run_doctor_at_start(
     state_reporter: scanner_state_reporter.ScannerStateReporter,
+    api_key: str | None,
+    api_url: str | None,
 ) -> None:
-    """Check the machine when the scanner starts, log what is wrong and send the results with the first state."""
-    results = doctor.run_checks()
+    """Check the machine when the scanner starts, log what is wrong and send the results with the states.
+
+    Report only: a problem found here never stops the scanner from taking scans.
+    """
+    results = doctor.run_checks(
+        doctor_check.Context(
+            api_key=api_key, scanner_id=state_reporter.scanner_id, api_url=api_url
+        )
+    )
     state_reporter.doctor_results = [result.to_dict() for result in results]
     for result in results:
         if result.status == doctor_check.Status.OK:
@@ -378,11 +394,9 @@ def start_scanner(
     if api_key is None:
         logger.error("No api key provided.")
 
-    _run_doctor_at_start(state_reporter)
-
     persist_thread = threading.Thread(
         target=_start_periodic_persist_state,
-        args=(state_reporter,),
+        args=(state_reporter, api_key, api_url),
         daemon=True,
     )
     persist_thread.start()
