@@ -7,9 +7,9 @@ import binascii
 import contextlib
 import ipaddress
 import logging
-from collections.abc import Callable
 from typing import Any
 from typing import Optional
+from typing import Protocol
 from typing import cast
 
 import docker
@@ -61,7 +61,21 @@ logger = logging.getLogger(__name__)
 # which holds the Scanning Engine id set by the runtime.
 REFERENCE_SCAN_ID_LABEL = "ostorlab.reference_scan_id"
 
-_FILE_ASSET_CLASSES: dict[str, Callable[..., asset.Asset]] = {
+
+class _FileAssetFactory(Protocol):
+    """Constructor shared by file-backed asset classes."""
+
+    def __call__(
+        self,
+        *,
+        content: bytes | None,
+        path: str | None,
+        content_url: str | None,
+    ) -> asset.Asset:
+        """Builds a file-backed asset from its content, path and source url."""
+
+
+_FILE_ASSET_CLASSES: dict[str, _FileAssetFactory] = {
     "AndroidAabAssetType": android_aab.AndroidAab,
     "AndroidApkAssetType": android_apk.AndroidApk,
     "LinuxElfAssetType": linux_elf.LinuxElf,
