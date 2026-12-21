@@ -1,13 +1,22 @@
 """Unit tests for the reachability task checks."""
 
 import datetime
+import http.server
+import pathlib
 import socket
+import ssl
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509 import oid
 from pytest_mock import plugin
 
 from ostorlab.scanner import reachability_task
@@ -404,3 +413,63 @@ def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
         "TimeoutError: Not checked within the 1 seconds allowed for the task."
     )
     assert all(check["ok"] is True for check in fast["checks"])
+
+
+class _OkHandler(http.server.BaseHTTPRequestHandler):
+    """Answers every GET request with an empty 200."""
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+@pytest.fixture
+def self_signed_url(tmp_path: pathlib.Path) -> Iterator[str]:
+    """URL of a local HTTPS server with a self-signed certificate."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(oid.NameOID.COMMON_NAME, "localhost")])
+    now = datetime.datetime.now(datetime.UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    pem_path = tmp_path / "server.pem"
+    pem_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        + certificate.public_bytes(serialization.Encoding.PEM)
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem_path)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _OkHandler) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"https://127.0.0.1:{server.server_port}"
+        server.shutdown()
+
+
+def testRunReachability_whenCertificateIsSelfSigned_failsThePlatformButNotTheTarget(
+    self_signed_url: str,
+) -> None:
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": self_signed_url}, targets=[self_signed_url]
+    )
+
+    target_check = result["targets"][0]["checks"][2]
+    assert target_check["check"] == "http"
+    assert target_check["ok"] is True
+    assert target_check["status_code"] == 200
+    platform_check = result["platform"][0]["checks"][2]
+    assert platform_check["ok"] is False
+    assert "CERTIFICATE_VERIFY_FAILED" in platform_check["error"]
+    assert reachability_task.is_successful(result) is False

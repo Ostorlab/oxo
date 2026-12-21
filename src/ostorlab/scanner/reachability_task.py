@@ -91,10 +91,11 @@ def _request_status(
         outcome.append(e)
 
 
-def _check_http(url: str) -> dict[str, Any]:
+def _check_http(url: str, is_platform: bool) -> dict[str, Any]:
     started = time.monotonic()
     outcome: list[int | Exception] = []
-    client = httpx.Client(timeout=CHECK_TIMEOUT.total_seconds())
+    # Internal targets often have a self-signed certificate, which does not make them unreachable.
+    client = httpx.Client(timeout=CHECK_TIMEOUT.total_seconds(), verify=is_platform)
     # httpx timeouts are per network operation, so a server dripping bytes needs a deadline on top.
     request = threading.Thread(
         target=_request_status, args=(client, url, outcome), daemon=True
@@ -139,7 +140,7 @@ def _failed(
     }
 
 
-def _check_url(url: str) -> list[dict[str, Any]]:
+def _check_url(url: str, is_platform: bool) -> list[dict[str, Any]]:
     try:
         parsed = parse.urlsplit(url)
     except ValueError as e:
@@ -156,7 +157,7 @@ def _check_url(url: str) -> list[dict[str, Any]]:
     if port is not None:
         checks.append(_check_tcp(dns_check, port))
     if parsed.scheme in DEFAULT_PORTS:
-        checks.append(_check_http(url))
+        checks.append(_check_http(url, is_platform=is_platform))
     else:
         unsupported = ValueError(f"Unsupported scheme {parsed.scheme!r}.")
         checks.append(_failed("http", time.monotonic(), unsupported, url=url))
@@ -170,7 +171,8 @@ def _check_host(host: str) -> list[dict[str, Any]]:
         tcp_check = _check_tcp(dns_check, port)
         checks.append(tcp_check)
         if tcp_check["ok"] is True:
-            checks.append(_check_http(f"{scheme}://{_url_host(host)}"))
+            url = f"{scheme}://{_url_host(host)}"
+            checks.append(_check_http(url, is_platform=False))
     return checks
 
 
@@ -186,13 +188,17 @@ def check_target(target: str) -> dict[str, Any]:
             "target": target,
             "checks": [_failed("dns", time.monotonic(), ValueError("Empty target."))],
         }
-    checks = _check_url(target) if "://" in target else _check_host(target)
+    checks = (
+        _check_url(target, is_platform=False)
+        if "://" in target
+        else _check_host(target)
+    )
     return {"target": target, "checks": checks}
 
 
 def check_endpoint(name: str, url: str) -> dict[str, Any]:
     """Check the named platform endpoint URL is resolved, connected to and answers over HTTPS."""
-    return {"name": name, "url": url, "checks": _check_url(url)}
+    return {"name": name, "url": url, "checks": _check_url(url, is_platform=True)}
 
 
 def _finished_or_failed(
