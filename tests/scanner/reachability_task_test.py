@@ -473,3 +473,76 @@ def testRunReachability_whenCertificateIsSelfSigned_failsThePlatformButNotTheTar
     assert platform_check["ok"] is False
     assert "CERTIFICATE_VERIFY_FAILED" in platform_check["error"]
     assert reachability_task.is_successful(result) is False
+
+
+@pytest.fixture
+def local_url() -> Iterator[str]:
+    """URL of a local HTTP server, which also answers as a proxy for `http://` URLs."""
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _OkHandler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_port}"
+        server.shutdown()
+
+
+def _set_proxy(monkeypatch: pytest.MonkeyPatch, proxy: str, no_proxy: str = "") -> None:
+    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setenv("HTTP_PROXY", proxy)
+    monkeypatch.setenv("NO_PROXY", no_proxy)
+
+
+def testRunReachability_whenThePlatformIsOnlyReachableThroughAProxy_isSuccessful(
+    monkeypatch: pytest.MonkeyPatch, local_url: str
+) -> None:
+    _set_proxy(monkeypatch, proxy=local_url)
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "http://platform.invalid"}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [(check["check"], check["ok"]) for check in checks] == [("http", True)]
+    assert reachability_task.is_successful(result) is True
+
+
+def testRunReachability_whenTheProxyIsUnusable_isNotSuccessful(
+    monkeypatch: pytest.MonkeyPatch, local_url: str
+) -> None:
+    _set_proxy(monkeypatch, proxy="http://127.0.0.1:1")
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": local_url}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [(check["check"], check["ok"]) for check in checks] == [("http", False)]
+    assert reachability_task.is_successful(result) is False
+
+
+def testRunReachability_whenNoProxyCoversThePlatform_checksItDirectly(
+    monkeypatch: pytest.MonkeyPatch, local_url: str
+) -> None:
+    _set_proxy(monkeypatch, proxy="http://127.0.0.1:1", no_proxy="127.0.0.1")
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": local_url}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [check["check"] for check in checks] == ["dns", "tcp", "http"]
+    assert reachability_task.is_successful(result) is True
+
+
+def testCheckTarget_whenAProxyIsConfigured_connectsDirectly(
+    monkeypatch: pytest.MonkeyPatch, local_url: str
+) -> None:
+    _set_proxy(monkeypatch, proxy="http://127.0.0.1:1")
+
+    result = reachability_task.check_target(local_url)
+
+    assert [(check["check"], check["ok"]) for check in result["checks"]] == [
+        ("dns", True),
+        ("tcp", True),
+        ("http", True),
+    ]

@@ -8,6 +8,7 @@ import time
 from concurrent import futures
 from typing import Any
 from urllib import parse
+from urllib import request as urllib_request
 
 import httpx
 
@@ -95,7 +96,12 @@ def _check_http(url: str, is_platform: bool) -> dict[str, Any]:
     started = time.monotonic()
     outcome: list[int | Exception] = []
     # Internal targets often have a self-signed certificate, which does not make them unreachable.
-    client = httpx.Client(timeout=CHECK_TIMEOUT.total_seconds(), verify=is_platform)
+    # Scans connect to their targets directly, so only the platform goes through the environment proxy.
+    client = httpx.Client(
+        timeout=CHECK_TIMEOUT.total_seconds(),
+        verify=is_platform,
+        trust_env=is_platform,
+    )
     # httpx timeouts are per network operation, so a server dripping bytes needs a deadline on top.
     request = threading.Thread(
         target=_request_status, args=(client, url, outcome), daemon=True
@@ -140,6 +146,13 @@ def _failed(
     }
 
 
+def _uses_proxy(scheme: str, host: str, port: int | None) -> bool:
+    proxies = urllib_request.getproxies()
+    if scheme not in proxies and "all" not in proxies:
+        return False
+    return bool(urllib_request.proxy_bypass(f"{host}:{port}")) is False
+
+
 def _check_url(url: str, is_platform: bool) -> list[dict[str, Any]]:
     try:
         parsed = parse.urlsplit(url)
@@ -152,10 +165,13 @@ def _check_url(url: str, is_platform: bool) -> list[dict[str, Any]]:
         port = parsed.port or DEFAULT_PORTS.get(parsed.scheme)
     except ValueError as e:
         return [_failed("tcp", time.monotonic(), e)]
-    dns_check = _check_dns(host)
-    checks = [dns_check]
-    if port is not None:
-        checks.append(_check_tcp(dns_check, port))
+    checks = []
+    # Behind a proxy the scanner may neither resolve nor connect to the platform itself, and never has to.
+    if is_platform is False or _uses_proxy(parsed.scheme, host, port) is False:
+        dns_check = _check_dns(host)
+        checks.append(dns_check)
+        if port is not None:
+            checks.append(_check_tcp(dns_check, port))
     if parsed.scheme in DEFAULT_PORTS:
         checks.append(_check_http(url, is_platform=is_platform))
     else:
@@ -197,7 +213,10 @@ def check_target(target: str) -> dict[str, Any]:
 
 
 def check_endpoint(name: str, url: str) -> dict[str, Any]:
-    """Check the named platform endpoint URL is resolved, connected to and answers over HTTPS."""
+    """Check the named platform endpoint URL is resolved, connected to and answers over HTTPS.
+
+    When a proxy applies to the URL, only the HTTPS request is checked, through that proxy.
+    """
     return {"name": name, "url": url, "checks": _check_url(url, is_platform=True)}
 
 
