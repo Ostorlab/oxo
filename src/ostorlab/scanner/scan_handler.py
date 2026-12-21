@@ -23,6 +23,7 @@ from ostorlab.apis.runners import scanner_runner
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.scanner import callbacks
+from ostorlab.scanner import pre_scan_check
 from ostorlab.scanner import resource_checker
 from ostorlab.scanner import scanner_conf
 from ostorlab.utils import scanner_state_reporter
@@ -305,6 +306,8 @@ class ScanHandler:
             self._rollback_scan_state(runner=runner, scan_id_val=scan_id_val)
             return None
 
+        self._run_pre_scan_check(reserved_scan=reserved_scan, api_key=api_key)
+
         logger.info("Handing off scan ID %s to callbacks.start_scan...", scan_id_val)
 
         try:
@@ -346,6 +349,26 @@ class ScanHandler:
             )
             self._rollback_scan_state(runner=runner, scan_id_val=scan_id_val)
             return None
+
+    def _run_pre_scan_check(
+        self, reserved_scan: dict[str, Any], api_key: str | None
+    ) -> None:
+        """Check what the scan needs and send the results with the scanner state. Report only, never blocks."""
+        try:
+            results = pre_scan_check.run(
+                request=reserved_scan, api_key=api_key, api_url=self._api_url
+            )
+            self._state_reporter.scan_check_results = [
+                {
+                    **result.to_dict(),
+                    "name": f"Scan {reserved_scan.get('id')}: {result.name}",
+                }
+                for result in results
+            ]
+        except Exception:
+            logger.exception(
+                "The pre-scan check could not run, starting the scan anyway."
+            )
 
     def _rollback_scan_state(
         self,

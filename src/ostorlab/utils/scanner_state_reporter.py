@@ -31,11 +31,18 @@ class ScannerStateReporter:
         self._api_url = api_url
         # Results of the last `ostorlab doctor` run on this machine, sent with every state.
         self.doctor_results: list[dict[str, Any]] | None = None
+        # Results of the checks of the last scan started, sent with the machine results.
+        self.scan_check_results: list[dict[str, Any]] | None = None
 
     @property
     def scanner_id(self) -> str:
         """The unique identifier of this scanner."""
         return self._scanner_id
+
+    def _all_check_results(self) -> list[dict[str, Any]] | None:
+        if self.doctor_results is None and self.scan_check_results is None:
+            return None
+        return (self.doctor_results or []) + (self.scan_check_results or [])
 
     def _capture_state(self) -> definitions.ScannerState:
         """Capture current scanner state."""
@@ -53,7 +60,7 @@ class ScannerStateReporter:
                 ip=self._ip,
                 disk_usage=psutil.disk_usage("/").percent,
                 total_disk=psutil.disk_usage("/").total >> 30,  # total disk in GB
-                doctor_results=self.doctor_results,
+                doctor_results=self._all_check_results(),
             )
         except ImportError:
             state = definitions.ScannerState(
@@ -65,7 +72,7 @@ class ScannerStateReporter:
                 total_memory=0,  # total memory in GB
                 hostname=self._hostname,
                 ip=self._ip,
-                doctor_results=self.doctor_results,
+                doctor_results=self._all_check_results(),
             )
 
         return state
