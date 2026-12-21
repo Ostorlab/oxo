@@ -390,6 +390,10 @@ def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
     )
     duration = time.monotonic() - started
     release.set()
+    # The released checks must end while the network is still mocked.
+    for thread in threading.enumerate():
+        if thread.name.startswith("ThreadPoolExecutor") is True:
+            thread.join(timeout=5)
 
     assert duration < 5
     assert result["platform"][0]["name"] == "api"
