@@ -3,11 +3,9 @@
 from unittest import mock
 
 import pytest
-import pytest_httpx
 from click.testing import CliRunner
 from pytest_mock import plugin
 
-from ostorlab.apis.runners import authenticated_runner
 from ostorlab.cli import rootcli
 from ostorlab.runtimes.local import runtime as local_runtime
 

@@ -3,12 +3,9 @@
 from typing import TypedDict
 from unittest import mock
 
-import pytest_httpx
 from click.testing import CliRunner
 from pytest_mock import plugin
 
-from ostorlab.apis.runners import authenticated_runner
-from ostorlab.cli import console
 from ostorlab.cli import rootcli
 from ostorlab.cli.scan.list import list as list_scan
 from ostorlab.runtimes import runtime

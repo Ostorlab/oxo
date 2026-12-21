@@ -6,7 +6,6 @@ from unittest import mock
 
 import httpx
 import pytest
-import pytest_httpx
 from click.testing import CliRunner
 from pytest_mock import plugin
 
