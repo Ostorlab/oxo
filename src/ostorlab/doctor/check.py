@@ -43,4 +43,24 @@ class CheckResult:
         }
 
 
-Check = Callable[[], CheckResult]
+@dataclasses.dataclass(frozen=True)
+class Context:
+    """What the checks may need to know about the machine's setup.
+
+    Attributes:
+        api_key: The Ostorlab API key, None when not logged in.
+        scanner_id: The scanner identifier, None when the machine is not set up as a scanner.
+        api_url: The Ostorlab API GraphQL endpoint, None for the default one.
+        scanner_url: The Ostorlab scanner GraphQL endpoint, None for the default one.
+        targets: URLs the scans will reach, to test from this machine and from a container.
+    """
+
+    api_key: str | None = None
+    scanner_id: str | None = None
+    api_url: str | None = None
+    scanner_url: str | None = None
+    targets: tuple[str, ...] = ()
+
+
+# A check returns None when it does not apply to this machine, e.g. a scanner check without a scanner id.
+Check = Callable[[Context], CheckResult | None]

@@ -42,7 +42,7 @@ def testCheckDocker_whenSwarmManagerActive_returnsOk(
         },
     )
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.OK
     assert result.summary == "Docker 27.3.1, swarm mode active"
@@ -53,7 +53,7 @@ def testCheckDocker_whenDockerNotRunning_returnsErrorWithInstallFix(
 ) -> None:
     _mock_requirements(mocker, installed=False)
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.ERROR
     assert result.summary == "Docker is not running"
@@ -65,7 +65,7 @@ def testCheckDocker_whenUserNotPermitted_returnsErrorWithDockerGroupFix(
 ) -> None:
     _mock_requirements(mocker, permitted=False)
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.ERROR
     assert result.fix is not None and "usermod -aG docker" in result.fix
@@ -76,7 +76,7 @@ def testCheckDocker_whenArchNotSupported_returnsError(
 ) -> None:
     _mock_requirements(mocker, arch=False)
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.ERROR
     assert result.summary == "CPU architecture not supported"
@@ -90,7 +90,7 @@ def testCheckDocker_whenSwarmInactive_returnsWarning(
         mocker, {"ServerVersion": "27.3.1", "Swarm": {"LocalNodeState": "inactive"}}
     )
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.WARNING
     assert result.fix is not None and "docker swarm init" in result.fix
@@ -108,7 +108,7 @@ def testCheckDocker_whenNodeIsSwarmWorker_returnsError(
         },
     )
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.ERROR
     assert result.summary == "Docker 27.3.1, this node is not a swarm manager"
@@ -122,7 +122,7 @@ def testCheckDocker_whenInfoFails_returnsErrorWithDetail(
     client.info.side_effect = errors.DockerException("socket closed")
     mocker.patch("ostorlab.doctor.docker_check.docker.from_env", return_value=client)
 
-    result = docker_check.check_docker()
+    result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.ERROR
     assert result.details == ["socket closed"]

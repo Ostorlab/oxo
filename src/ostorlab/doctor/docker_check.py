@@ -9,7 +9,7 @@ from ostorlab.doctor import check
 NAME = "Docker"
 
 
-def check_docker() -> check.CheckResult:
+def check_docker(context: check.Context) -> check.CheckResult:
     """Check that Docker is reachable, usable by the current user and running in swarm mode."""
     if docker_requirements_checker.is_sys_arch_supported() is False:
         return check.CheckResult(

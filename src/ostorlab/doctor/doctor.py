@@ -11,17 +11,25 @@ logger = logging.getLogger(__name__)
 DEFAULT_CHECKS: list[check.Check] = [docker_check.check_docker]
 
 
-def run_checks(checks: Sequence[check.Check] | None = None) -> list[check.CheckResult]:
+def run_checks(
+    context: check.Context | None = None,
+    checks: Sequence[check.Check] | None = None,
+) -> list[check.CheckResult]:
     """Run the checks one by one.
 
-    A check that crashes is reported as an error instead of stopping the other checks.
+    A check that crashes is reported as an error instead of stopping the other checks. Checks that do not apply
+    to this machine are left out.
     """
+    if context is None:
+        context = check.Context()
     if checks is None:
         checks = DEFAULT_CHECKS
     results = []
     for run_check in checks:
         try:
-            results.append(run_check())
+            result = run_check(context)
+            if result is not None:
+                results.append(result)
         # A broken check must not hide the results of the others.
         except Exception as e:
             logger.exception("Doctor check %s crashed.", run_check.__name__)
