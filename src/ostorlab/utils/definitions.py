@@ -140,3 +140,4 @@ class ScannerState:
     ip: Optional[str]
     disk_usage: float = 0.0
     total_disk: int = 0
+    doctor_results: list[dict[str, Any]] | None = None

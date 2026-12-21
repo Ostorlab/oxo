@@ -1,10 +1,15 @@
 """Reporter logic to read the scanner state periodically and send it to the backend."""
 
+import logging
+from typing import Any
 from typing import Optional
 
 from ostorlab.apis import add_scanner_state
 from ostorlab.apis.runners import authenticated_runner
+from ostorlab.apis.runners import runner as api_runner
 from ostorlab.utils import definitions
+
+logger = logging.getLogger(__name__)
 
 
 class ScannerStateReporter:
@@ -24,6 +29,8 @@ class ScannerStateReporter:
         self._ip = ip
         self._reporting_engine_api_key = reporting_engine_api_key
         self._api_url = api_url
+        # Results of the last `ostorlab doctor` run on this machine, sent with every state.
+        self.doctor_results: list[dict[str, Any]] | None = None
 
     @property
     def scanner_id(self) -> str:
@@ -46,6 +53,7 @@ class ScannerStateReporter:
                 ip=self._ip,
                 disk_usage=psutil.disk_usage("/").percent,
                 total_disk=psutil.disk_usage("/").total >> 30,  # total disk in GB
+                doctor_results=self.doctor_results,
             )
         except ImportError:
             state = definitions.ScannerState(
@@ -57,6 +65,7 @@ class ScannerStateReporter:
                 total_memory=0,  # total memory in GB
                 hostname=self._hostname,
                 ip=self._ip,
+                doctor_results=self.doctor_results,
             )
 
         return state
@@ -66,7 +75,18 @@ class ScannerStateReporter:
             api_key=self._reporting_engine_api_key,
             endpoint=self._api_url,
         )
-        _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
+        try:
+            _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
+        except api_runner.ResponseError:
+            if state.doctor_results is None:
+                raise
+            # A platform that does not know the doctor results yet refuses the whole state: send it without them
+            # so the scanner keeps showing as online.
+            logger.warning(
+                "The platform refused the doctor results, reporting the state without them."
+            )
+            state.doctor_results = None
+            _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
 
     def report(self) -> None:
         """Capture the current state of the scanner and persist it."""

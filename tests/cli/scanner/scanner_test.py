@@ -843,3 +843,64 @@ def testScannerCommandInvocation_whenCredentialMissing_forwardsNoCredential(
 
     assert result.exit_code == 0
     assert _forwarded_logging_credential(start_scanner_mock) is None
+
+
+def testStartPeriodicPersistState_atStart_runsTheDoctorAndSendsItsResults(
+    mocker: plugin.MockerFixture,
+) -> None:
+    from ostorlab.doctor import check as doctor_check
+    from ostorlab.utils import scanner_state_reporter
+
+    mocker.patch(
+        "ostorlab.cli.scanner.scanner.doctor.run_checks",
+        return_value=[
+            doctor_check.CheckResult(
+                name="Disk", status=doctor_check.Status.ERROR, summary="18 GB free"
+            )
+        ],
+    )
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+    report_mock = mocker.patch.object(reporter, "report")
+    mocker.patch(
+        "ostorlab.cli.scanner.scanner.time.sleep", side_effect=RuntimeError("stop")
+    )
+
+    with pytest.raises(RuntimeError, match="stop"):
+        scanner_cli._start_periodic_persist_state(reporter)
+
+    report_mock.assert_called_once()
+    assert reporter.doctor_results == [
+        {
+            "name": "Disk",
+            "status": "error",
+            "summary": "18 GB free",
+            "details": [],
+            "fix": None,
+        }
+    ]
+
+
+def testStartPeriodicPersistState_whenTheDoctorCrashes_stillReportsTheState(
+    mocker: plugin.MockerFixture,
+) -> None:
+    from ostorlab.utils import scanner_state_reporter
+
+    mocker.patch(
+        "ostorlab.cli.scanner.scanner.doctor.run_checks",
+        side_effect=RuntimeError("doctor broke"),
+    )
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+    report_mock = mocker.patch.object(reporter, "report")
+    mocker.patch(
+        "ostorlab.cli.scanner.scanner.time.sleep", side_effect=RuntimeError("stop")
+    )
+
+    with pytest.raises(RuntimeError, match="stop"):
+        scanner_cli._start_periodic_persist_state(reporter)
+
+    report_mock.assert_called_once()
+    assert reporter.doctor_results is None
