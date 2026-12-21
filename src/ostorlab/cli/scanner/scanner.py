@@ -39,6 +39,8 @@ from ostorlab.apis.runners import runner as api_runner
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import input_validators
 from ostorlab.cli.rootcli import rootcli
+from ostorlab.doctor import check as doctor_check
+from ostorlab.doctor import doctor
 from ostorlab.runtimes import definitions
 from ostorlab.scanner import scan_handler
 from ostorlab.utils import ip
@@ -328,6 +330,21 @@ def _load_snapshot_settings(
         )
 
 
+def _run_doctor_at_start(
+    state_reporter: scanner_state_reporter.ScannerStateReporter,
+) -> None:
+    """Check the machine when the scanner starts, log what is wrong and send the results with the first state."""
+    results = doctor.run_checks()
+    state_reporter.doctor_results = [result.to_dict() for result in results]
+    for result in results:
+        if result.status == doctor_check.Status.OK:
+            logger.info("Doctor: %s: %s.", result.name, result.summary)
+        else:
+            logger.warning(
+                "Doctor: %s: %s. Fix: %s", result.name, result.summary, result.fix
+            )
+
+
 def start_scanner(
     api_key: str | None,
     scanner_id: str,
@@ -360,6 +377,8 @@ def start_scanner(
     _configure_gcp_logging(gcp_logging_credential, scanner_id)
     if api_key is None:
         logger.error("No api key provided.")
+
+    _run_doctor_at_start(state_reporter)
 
     persist_thread = threading.Thread(
         target=_start_periodic_persist_state,

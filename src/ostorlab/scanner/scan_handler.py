@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections.abc
 import datetime
 import logging
 import random
@@ -20,6 +21,8 @@ from ostorlab.apis import scans_discover
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as base_runner
 from ostorlab.apis.runners import scanner_runner
+from ostorlab.doctor import check as doctor_check
+from ostorlab.doctor import doctor
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.scanner import callbacks
@@ -32,6 +35,8 @@ logger = logging.getLogger(__name__)
 WAIT_CHECK_MESSAGES = datetime.timedelta(seconds=5)
 UNIVERSE_LABEL = "ostorlab.universe"
 AUTO_UPDATE_INTERVAL = datetime.timedelta(hours=1)
+# While the doctor finds a problem that blocks scans, how often the machine is checked again.
+DOCTOR_RETRY_INTERVAL = 60
 SCANNER_FETCH_ATTEMPTS = 3
 SCANNER_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=30)
 
@@ -64,8 +69,13 @@ class ScanHandler:
         api_url: str | None = None,
         retry_wait: tenacity.wait.WaitBaseT | None = None,
         auto_update: bool = False,
+        doctor_checks: collections.abc.Sequence[doctor_check.Check] | None = None,
     ) -> None:
         self._state_reporter = state_reporter
+        # Checks run before taking a scan, None to take scans without checking the machine.
+        self._doctor_checks = doctor_checks
+        self._next_doctor_check = time.monotonic()
+        self._doctor_passed = True
         self._auto_updater = auto_updater.AutoUpdater()
         self._auto_update = auto_update
         if (
@@ -130,6 +140,10 @@ class ScanHandler:
                 time.sleep(WAIT_CHECK_MESSAGES.seconds)
                 continue
 
+            if self._is_machine_ready() is False:
+                time.sleep(WAIT_CHECK_MESSAGES.seconds)
+                continue
+
             reserved_scan = self._reserve_single_scan(
                 runner=runner, scans_list=scans_list
             )
@@ -146,6 +160,38 @@ class ScanHandler:
             if scan_id is None:
                 logger.warning("Trigger failed and rolled back. Sleeping...")
                 time.sleep(WAIT_CHECK_MESSAGES.seconds)
+
+    def _is_machine_ready(self) -> bool:
+        """Run the doctor before taking a scan, so a broken machine does not take scans only to roll them back.
+
+        While a problem blocks scans, the machine is checked again at most every DOCTOR_RETRY_INTERVAL seconds.
+        The results are sent to the platform with the scanner state.
+        """
+        if self._doctor_checks is None:
+            return True
+        if self._doctor_passed is False and time.monotonic() < self._next_doctor_check:
+            return False
+
+        results = doctor.run_checks(self._doctor_checks)
+        self._state_reporter.doctor_results = [result.to_dict() for result in results]
+        self._doctor_passed = doctor.has_errors(results) is False
+        self._next_doctor_check = time.monotonic() + DOCTOR_RETRY_INTERVAL
+        if self._doctor_passed is True:
+            return True
+
+        for result in results:
+            if result.status == doctor_check.Status.ERROR:
+                logger.error(
+                    "Not taking scans, %s: %s. Fix: %s",
+                    result.name,
+                    result.summary,
+                    result.fix,
+                )
+        try:
+            self._state_reporter.report()
+        except Exception:
+            logger.exception("Failed to report the doctor results, will retry.")
+        return False
 
     def _update_if_idle(self, running_universes: int) -> None:
         """Update oxo and restart on the new version, only while no scan runs on the host."""
@@ -446,6 +492,7 @@ def start_scan_loop(
         snapshot_settings=snapshot_settings,
         api_url=api_url,
         auto_update=auto_update,
+        doctor_checks=doctor.DEFAULT_CHECKS,
     )
     try:
         scan_handler.handle_messages(runner=s_runner, api_key=api_key)
