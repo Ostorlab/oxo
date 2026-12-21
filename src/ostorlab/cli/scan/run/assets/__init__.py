@@ -19,12 +19,17 @@ from ostorlab.cli.scan.run.assets import ios_store
 from ostorlab.cli.scan.run.assets import ios_testflight
 from ostorlab.cli.scan.run.assets import ip
 from ostorlab.cli.scan.run.assets import link
+from ostorlab.cli.scan.run.assets import linux_deb
+from ostorlab.cli.scan.run.assets import linux_elf
+from ostorlab.cli.scan.run.assets import linux_rpm
 from ostorlab.cli.scan.run.assets import message
 from ostorlab.cli.scan.run.assets import phone_number
 from ostorlab.cli.scan.run.assets import repository
 from ostorlab.cli.scan.run.assets import repository_archive
 from ostorlab.cli.scan.run.assets import risk
 from ostorlab.cli.scan.run.assets import ticket
+from ostorlab.cli.scan.run.assets import windows_msi
+from ostorlab.cli.scan.run.assets import windows_pe
 
 __all__ = (
     "agent",
@@ -46,10 +51,15 @@ __all__ = (
     "ios_testflight",
     "ip",
     "link",
+    "linux_deb",
+    "linux_elf",
+    "linux_rpm",
     "message",
     "phone_number",
     "repository",
     "repository_archive",
     "risk",
     "ticket",
+    "windows_msi",
+    "windows_pe",
 )
