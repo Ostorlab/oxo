@@ -3,6 +3,7 @@
 import datetime
 import socket
 import threading
+import time
 from typing import Any
 
 import httpx
@@ -337,3 +338,69 @@ def testRunReachability_whenPlatformUrlSchemeIsUnsupported_isNotSuccessful(
     assert http_check["ok"] is False
     assert http_check["error"] == "ValueError: Unsupported scheme 'htps'."
     assert reachability_task.is_successful(result) is False
+
+
+def testRunReachability_whenSeveralTargets_checksThemConcurrentlyAndKeepsTheirOrder(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    targets = [f"https://{index}.example.com" for index in range(5)]
+    all_started = threading.Barrier(len(targets))
+
+    def _resolve_once_all_started(*args: Any, **kwargs: Any) -> list[Any]:
+        try:
+            all_started.wait(timeout=2)
+        except threading.BrokenBarrierError as e:
+            raise OSError("The other targets were not checked meanwhile.") from e
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 0))]
+
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        side_effect=_resolve_once_all_started,
+    )
+
+    result = reachability_task.run_reachability(platform_endpoints={}, targets=targets)
+
+    assert [target["target"] for target in result["targets"]] == targets
+    assert all(target["checks"][0]["ok"] is True for target in result["targets"])
+
+
+def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch.object(
+        reachability_task, "TASK_TIMEOUT", datetime.timedelta(seconds=1)
+    )
+    release = threading.Event()
+
+    def _resolve(host: str, *args: Any, **kwargs: Any) -> list[Any]:
+        if host.startswith("slow") is True:
+            release.wait(timeout=8)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 0))]
+
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo", side_effect=_resolve
+    )
+    started = time.monotonic()
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "https://slow-api.example.com"},
+        targets=[" slow.example.com ", "https://fast.example.com"],
+    )
+    duration = time.monotonic() - started
+    release.set()
+
+    assert duration < 5
+    assert result["platform"][0]["name"] == "api"
+    assert result["platform"][0]["url"] == "https://slow-api.example.com"
+    assert result["platform"][0]["checks"][0]["ok"] is False
+    assert reachability_task.is_successful(result) is False
+    slow, fast = result["targets"]
+    assert slow["target"] == "slow.example.com"
+    assert len(slow["checks"]) == 1
+    assert slow["checks"][0]["ok"] is False
+    assert slow["checks"][0]["error"] == (
+        "TimeoutError: Not checked within the 1 seconds allowed for the task."
+    )
+    assert all(check["ok"] is True for check in fast["checks"])

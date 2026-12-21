@@ -5,6 +5,7 @@ import ipaddress
 import socket
 import threading
 import time
+from concurrent import futures
 from typing import Any
 from urllib import parse
 
@@ -14,6 +15,10 @@ import httpx
 CONTAINER_REGISTRY_URL = "https://registry-1.docker.io/v2/"
 # A guess, not measured: long enough for a slow network, short enough for a task with many targets.
 CHECK_TIMEOUT = datetime.timedelta(seconds=10)
+# Guesses, not measured: enough threads for 100 unreachable targets to finish in a few minutes, and a
+# deadline well under the 15 minutes after which the platform fails a running task.
+MAX_CONCURRENT_CHECKS = 20
+TASK_TIMEOUT = datetime.timedelta(minutes=5)
 DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
@@ -185,21 +190,55 @@ def check_target(target: str) -> dict[str, Any]:
     return {"target": target, "checks": checks}
 
 
-def check_platform(endpoints: dict[str, str]) -> list[dict[str, Any]]:
-    """Check each named platform endpoint URL is resolved, connected to and answers over HTTPS."""
-    return [
-        {"name": name, "url": url, "checks": _check_url(url)}
-        for name, url in endpoints.items()
-    ]
+def check_endpoint(name: str, url: str) -> dict[str, Any]:
+    """Check the named platform endpoint URL is resolved, connected to and answers over HTTPS."""
+    return {"name": name, "url": url, "checks": _check_url(url)}
+
+
+def _finished_or_failed(
+    future: futures.Future[dict[str, Any]], **identity: str
+) -> dict[str, Any]:
+    if future.done() is True:
+        return future.result()
+    error = TimeoutError(
+        f"Not checked within the {TASK_TIMEOUT.total_seconds():.0f} seconds allowed for the task."
+    )
+    return {**identity, "checks": [_failed("dns", time.monotonic(), error)]}
 
 
 def run_reachability(
     platform_endpoints: dict[str, str], targets: list[str]
 ) -> dict[str, Any]:
-    return {
-        "platform": check_platform(platform_endpoints),
-        "targets": [check_target(target) for target in targets],
-    }
+    """Check the platform endpoints and the targets concurrently, until the task deadline.
+
+    What is not checked by the deadline is reported as a failed check.
+    """
+    executor = futures.ThreadPoolExecutor(max_workers=MAX_CONCURRENT_CHECKS)
+    try:
+        # The pool starts the checks in order, so the platform endpoints never wait for the targets.
+        endpoint_checks = [
+            executor.submit(check_endpoint, name, url)
+            for name, url in platform_endpoints.items()
+        ]
+        target_checks = [executor.submit(check_target, target) for target in targets]
+        futures.wait(
+            endpoint_checks + target_checks, timeout=TASK_TIMEOUT.total_seconds()
+        )
+        return {
+            "platform": [
+                _finished_or_failed(future, name=name, url=url)
+                for future, (name, url) in zip(
+                    endpoint_checks, platform_endpoints.items()
+                )
+            ],
+            "targets": [
+                _finished_or_failed(future, target=target.strip())
+                for future, target in zip(target_checks, targets)
+            ],
+        }
+    finally:
+        # A check still running ends on its own timeouts, there is no need to wait for it.
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def is_successful(result: dict[str, Any]) -> bool:
