@@ -34,6 +34,7 @@ _AGENT_GROUP_YAML = """
                 - "url2"
 """
 
+
 def testRuntimeScanList_whenNoStateIsProvided_returnsAllScans(
     httpx_mock: pytest_httpx.HTTPXMock,
 ) -> None:
