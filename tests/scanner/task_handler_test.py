@@ -1,10 +1,12 @@
 """Unit tests for the scanner task handler."""
 
 import json
+import sys
 import threading
 from typing import Any
 
 import httpx
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.apis import scanner_tasks
@@ -47,6 +49,10 @@ def _completions(runner: Any) -> list[dict[str, Any]]:
     return completions
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="The command runner uses a POSIX shell and process groups",
+)
 def testProcessPendingTasks_whenCommandTask_claimsRunsAndCompletesIt(
     mocker: plugin.MockerFixture,
 ) -> None:

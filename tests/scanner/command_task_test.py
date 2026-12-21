@@ -1,8 +1,16 @@
 """Unit tests for the command task runner."""
 
 import datetime
+import sys
+
+import pytest
 
 from ostorlab.scanner import command_task
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="The command runner uses a POSIX shell and process groups",
+)
 
 
 def testRunCommand_whenCommandSucceeds_returnsOutputAndZeroExitCode() -> None:
