@@ -61,7 +61,7 @@ def _docker_subnets() -> dict[str, ipaddress.IPv4Network]:
             except ValueError:
                 continue
             if isinstance(parsed, ipaddress.IPv4Network):
-                subnets[docker_network.name] = parsed
+                subnets[str(docker_network.name)] = parsed
     return subnets
 
 
