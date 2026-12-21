@@ -47,6 +47,17 @@ def _creation_order(task: dict[str, Any]) -> tuple[str, int]:
     return task.get("createdTime") or "", int(task_id) if task_id.isdigit() else 0
 
 
+def _replace_nul(value: Any) -> Any:
+    """Replace NUL in every string of the value: the platform database cannot store it in JSON."""
+    if isinstance(value, str):
+        return value.replace("\x00", "\N{REPLACEMENT CHARACTER}")
+    if isinstance(value, dict):
+        return {key: _replace_nul(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_nul(item) for item in value]
+    return value
+
+
 class TaskHandler:
     """Runs the pending tasks of the scanner in a worker thread, so a task never stalls the scan loop."""
 
@@ -138,7 +149,9 @@ class TaskHandler:
             retrying(
                 self._runner.execute,
                 request=scanner_tasks.CompleteScannerTaskAPIRequest(
-                    task_id=task_id, succeeded=succeeded, result=result
+                    task_id=task_id,
+                    succeeded=succeeded,
+                    result=_replace_nul(result),
                 ),
             )
         except (base_runner.ResponseError, httpx.HTTPError) as e:
