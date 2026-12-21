@@ -6,6 +6,7 @@ from unittest import mock
 
 import httpx
 import pytest
+import pytest_httpx
 from click.testing import CliRunner
 from pytest_mock import plugin
 
@@ -173,56 +174,12 @@ def testRunScanCLI_whenValidAgentsAreProvidedWithNoAsset_ShowSpecifySubCommandEr
     assert result.exit_code == 2
 
 
-def testScanRunCloudRuntime_whenValidArgsAreProvided_CreatesAgGrAssetAndScan(
-    mocker: plugin.MockerFixture,
+def testScanRunCloudRuntime_whenAgentGroupProvided_refusesWithoutSendingAnyRequest(
+    httpx_mock: pytest_httpx.HTTPXMock,
 ) -> None:
-    """Unittest oxo scan run in cloud runtime with all valid options and arguments.
-    Should send api requests for creating Agent group, asset & scan.
-    And displays Scan created successfully.
-    """
-
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
-    )
-
-    api_ubjson_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute_ubjson_request"
-    )
-
-    api_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
-    )
-    agent_details_reponse = {
-        "data": {
-            "agent": {
-                "name": "nmap",
-                "gitLocation": "https://github.com/Ostorlab/agent_whatweb",
-                "yamlFileLocation": "ostorlab.yaml",
-                "dockerLocation": "ostorlab.store/agents/agent_5448_nmap",
-                "access": "PUBLIC",
-                "listable": True,
-                "key": "agent/ostorlab/nmap",
-                "versions": {"versions": [{"version": "0.1.12"}]},
-            }
-        }
-    }
-
-    agent_group_response = {"data": {"publishAgentGroup": {"agentGroup": {"id": "1"}}}}
-    asset_response = {"data": {"createAsset": {"asset": {"id": 1}}}}
-    scan_response = {"data": {"createAgentScan": {"scan": {"id": 1}}}}
-    api_responses = [
-        agent_details_reponse,
-        asset_response,
-        scan_response,
-    ]
-    api_ubjson_responses = [
-        agent_group_response,
-    ]
-
-    api_requests.side_effect = api_responses
-    api_ubjson_requests.side_effect = api_ubjson_responses
-
+    """oxo scan run on the cloud runtime prints why it refuses, exits non zero and calls no API."""
     runner = CliRunner()
+
     result = runner.invoke(
         rootcli.rootcli,
         [
@@ -236,83 +193,12 @@ def testScanRunCloudRuntime_whenValidArgsAreProvided_CreatesAgGrAssetAndScan(
         ],
     )
 
-    assert result.exception is None
-    api_requests.assert_called()
-    assert "Scan created successfully" in result.output
-
-
-def testScanRunCloudRuntime_whenValidMultipleLinksGiven_CreatesAgGrAssetAndScan(
-    mocker: plugin.MockerFixture,
-) -> None:
-    """Unittest oxo scan run in cloud runtime with multiple links.
-    Should send api requests for creating Agent group, asset & scan.
-    And displays Scan created successfully.
-    """
-
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
+    assert result.exit_code == 1
+    assert "Running agent groups on Ostorlab cloud is no longer supported" in (
+        result.output
     )
-
-    api_ubjson_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute_ubjson_request"
-    )
-
-    api_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
-    )
-    agent_details_reponse = {
-        "data": {
-            "agent": {
-                "name": "whatweb",
-                "gitLocation": "https://github.com/Ostorlab/agent_whatweb",
-                "yamlFileLocation": "ostorlab.yaml",
-                "dockerLocation": "ostorlab.store/agents/agent_5448_whatweb",
-                "access": "PUBLIC",
-                "listable": True,
-                "key": "agent/ostorlab/whatweb",
-                "versions": {"versions": [{"version": "0.1.12"}]},
-            }
-        }
-    }
-
-    agent_group_response = {"data": {"publishAgentGroup": {"agentGroup": {"id": "1"}}}}
-    asset_response = {"data": {"createAsset": {"asset": {"id": 1}}}}
-    scan_response = {"data": {"createAgentScan": {"scan": {"id": 1}}}}
-    api_responses = [
-        agent_details_reponse,
-        asset_response,
-        scan_response,
-    ]
-    api_ubjson_responses = [
-        agent_group_response,
-    ]
-
-    api_requests.side_effect = api_responses
-    api_ubjson_requests.side_effect = api_ubjson_responses
-    runner = CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli,
-        [
-            "scan",
-            "--runtime=cloud",
-            "run",
-            "--agent=agent1 --agent=agent2",
-            "link",
-            "--url",
-            "https://ostorlab.co",
-            "--method",
-            "GET",
-            "--url",
-            "https://ostorlab.ma",
-            "--method",
-            "GET",
-        ],
-    )
-
-    assert result.exception is None
-    api_requests.assert_called()
-    assert "Scan created successfully" in result.output
+    assert "Scan created successfully" not in result.output
+    assert len(httpx_mock.get_requests()) == 0
 
 
 def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(

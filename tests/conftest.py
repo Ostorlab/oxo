@@ -617,21 +617,6 @@ def vulnerability_location_file(
     )
 
 
-@pytest.fixture()
-def data_list_agent() -> dict[str, Any]:
-    return {"data": {"agent": {"versions": {"versions": [{"version": "0.0.1"}]}}}}
-
-
-@pytest.fixture()
-def data_create_agent_group() -> dict[str, Any]:
-    return {"data": {"publishAgentGroup": {"agentGroup": {"id": "1"}}}}
-
-
-@pytest.fixture()
-def data_create_asset() -> dict[str, Any]:
-    return {"data": {"createAsset": {"asset": {"id": "1"}}}}
-
-
 @pytest.fixture
 def local_runtime_mocks(mocker: plugin.MockerFixture, db_engine_path: str) -> None:
     def docker_networks() -> list[networks_model.Network]:

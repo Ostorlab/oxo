@@ -1,15 +1,13 @@
-"""Remote runtime runs on Ostorlab cloud.
+"""Cloud runtime to list, stop and inspect scans on Ostorlab cloud.
 
-The remote runtime provides capabilities identical to local runtime with extra features, like data persistence,
-improved data visualization, automated scaling for improved performance, agent improved data warehouse for improved
-detection and several other improvements.
+Running agent groups on Ostorlab cloud is no longer supported: scans run locally, on the user's own
+infrastructure, or are started from the Ostorlab platform.
 """
 
 from __future__ import annotations
 
 import builtins
 import ipaddress
-import json
 import logging
 import typing
 from typing import Any
@@ -19,12 +17,6 @@ import rich
 from rich import markdown
 from rich import panel
 
-from ostorlab import configuration_manager
-from ostorlab.apis import agent_details
-from ostorlab.apis import agent_group
-from ostorlab.apis import assets as api_assets
-from ostorlab.apis import create_agent_scan
-from ostorlab.apis import create_scan_from_agent_group_definition
 from ostorlab.apis import scan_list
 from ostorlab.apis import scan_stop
 from ostorlab.apis import vulnz_describe
@@ -32,7 +24,6 @@ from ostorlab.apis import vulnz_list
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner
 from ostorlab.assets import asset as base_asset
-from ostorlab.assets import link
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import dumpers
 from ostorlab.runtimes import definitions
@@ -42,12 +33,12 @@ from ostorlab.utils import styles
 
 logger = logging.getLogger(__name__)
 
-AgentType = dict[str, Any]
 console = cli_console.Console()
 
-_SCAN_FROM_AGENT_GROUP_DEFINITION_UNKNOWN_ERRORS = (
-    f'Cannot query field "{create_scan_from_agent_group_definition.MUTATION_NAME}"',
-    f'Unknown type "{create_scan_from_agent_group_definition.SCAN_INPUT_TYPE}"',
+RUN_NOT_SUPPORTED_MESSAGE = (
+    "Running agent groups on Ostorlab cloud is no longer supported. Run the scan "
+    "locally (--runtime local), on your own infrastructure, or start it from the "
+    "Ostorlab platform."
 )
 
 
@@ -62,28 +53,17 @@ class CloudRuntime(runtime.Runtime[int]):
         del args, kwargs
 
     def can_run(self, agent_group_definition: definitions.AgentGroupDefinition) -> bool:
-        """Checks if the runtime is capable of running the provided agent run definition.
+        """Running agent groups on Ostorlab cloud is no longer supported.
 
         Args:
             agent_group_definition: The agent group definition of a set of agents.
 
         Returns:
-            True if can run, false otherwise.
+            Always False.
         """
-        try:
-            config_manager = configuration_manager.ConfigurationManager()
-
-            if not config_manager.is_authenticated:
-                console.error(
-                    "You need to be authenticated before using the cloud runtime."
-                )
-                return False
-
-            do_agents_exist = self._check_agents_exist(agent_group_definition)
-            return do_agents_exist
-        except runner.ResponseError as error_msg:
-            console.error(str(error_msg))
-            return False
+        del agent_group_definition
+        console.error(RUN_NOT_SUPPORTED_MESSAGE)
+        return False
 
     def scan(
         self,
@@ -91,56 +71,15 @@ class CloudRuntime(runtime.Runtime[int]):
         agent_group_definition: definitions.AgentGroupDefinition,
         assets: typing.Optional[typing.Sequence[base_asset.Asset]],
     ) -> None:
-        """Triggers a scan using the provided agent group definition and asset target.
+        """Running agent groups on Ostorlab cloud is no longer supported, no scan is created.
 
         Args:
             title: The title of the scan.
             agent_group_definition: The agent group definition of a set of agents.
             assets: The scan target asset.
-
-        Returns:
-            None
         """
-        try:
-            # Support multiple link assets for local runtime for the cloud runtime.
-            scan_assets = typing.cast(typing.Sequence[base_asset.Asset], assets)
-            asset: base_asset.Asset | builtins.list[link.Link]
-            if all(isinstance(a, link.Link) for a in scan_assets) is True:
-                asset = typing.cast(builtins.list[link.Link], assets)
-            elif len(scan_assets) > 1:
-                logger.warning(
-                    "Assets has more than one, scan will only target first asset."
-                )
-                asset = scan_assets[0]
-            else:
-                asset = scan_assets[0]
-            api_runner = authenticated_runner.AuthenticatedAPIRunner(
-                endpoint=self.api_url
-            )
-
-            agents = self._agents_from_agent_group_def(
-                api_runner, agent_group_definition
-            )
-            name = agent_group_definition.name
-            description = agent_group_definition.description
-
-            console.info("Creating asset")
-            asset_id = self._create_asset(api_runner, asset)
-
-            console.info("Creating scan")
-            is_scan_created = self._create_scan_from_agent_group_definition(
-                api_runner, asset_id, name, agents, title
-            )
-            if is_scan_created is False:
-                console.info("Creating agent group")
-                agent_group_id = self._create_agent_group(
-                    api_runner, name, description, agents
-                )
-                self._create_scan(api_runner, asset_id, agent_group_id, title)
-
-            console.success("Scan created successfully.")
-        except runner.ResponseError as error_msg:
-            console.error(str(error_msg))
+        del title, agent_group_definition, assets
+        console.error(RUN_NOT_SUPPORTED_MESSAGE)
 
     def stop(self, scan_id: int) -> None:
         """Stops a scan.
@@ -605,142 +544,6 @@ class CloudRuntime(runtime.Runtime[int]):
                 console.success(
                     f"{len(vulnerabilities)} Vulnerabilities saved to {dumper.output_path}"
                 )
-
-    def _check_agents_exist(
-        self, agent_group_definition: definitions.AgentGroupDefinition
-    ) -> bool:
-        """Send API requests to check if agents exist."""
-        api_runner = authenticated_runner.AuthenticatedAPIRunner(endpoint=self.api_url)
-
-        for agent in agent_group_definition.agents:
-            response = api_runner.execute(
-                agent_details.AgentDetailsAPIRequest(agent.key)
-            )
-            if response.get("errors") is not None:
-                console.error(f"The agent {agent.key} does not exist")
-                return False
-        return True
-
-    def _to_serialized(self, value: Any) -> typing.Optional[bytes | memoryview[int]]:
-        if isinstance(value, (bytes, memoryview)):
-            return value
-        elif isinstance(value, (list, bool)):
-            try:
-                return json.dumps(value).encode()
-            except TypeError as e:
-                raise ValueError(f"type {value} is not JSON serializable") from e
-        elif isinstance(value, (int, float)):
-            return str(value).encode()
-        elif isinstance(value, str):
-            return value.encode()
-        return None
-
-    def _agents_from_agent_group_def(
-        self,
-        api_runner: runner.APIRunner,
-        agent_group_definition: definitions.AgentGroupDefinition,
-    ) -> builtins.list[AgentType]:
-        """Creates list of agents dicts from an agent group definition."""
-        agents = []
-        for agent_def in agent_group_definition.agents:
-            agent_detail = api_runner.execute(
-                agent_details.AgentDetailsAPIRequest(agent_def.key)
-            )
-            agent_version = agent_detail["data"]["agent"]["versions"]["versions"][0][
-                "version"
-            ]
-            agent: AgentType = {}
-            agent["agentKey"] = agent_def.key
-            agent["version"] = agent_version
-
-            agent_args = []
-            for arg in agent_def.args:
-                agent_args.append(
-                    {
-                        "name": arg.name,
-                        "type": arg.type,
-                        "value": self._to_serialized(arg.value),
-                    }
-                )
-            agent["args"] = agent_args
-            agents.append(agent)
-        return agents
-
-    def _create_agent_group(
-        self,
-        api_runner: authenticated_runner.AuthenticatedAPIRunner,
-        name: typing.Optional[str],
-        description: typing.Optional[str],
-        agents: builtins.list[AgentType],
-    ) -> int | str:
-        """Sends an API request to create an agent group.
-
-        Returns:
-            id opf the created agent group.
-        """
-        request = agent_group.CreateAgentGroupAPIRequest(name, description, agents)
-        response = api_runner.execute_ubjson_request(request)
-        agent_group_id = response["data"]["publishAgentGroup"]["agentGroup"]["id"]
-        return typing.cast(int | str, agent_group_id)
-
-    def _create_asset(
-        self,
-        api_runner: runner.APIRunner,
-        asset: base_asset.Asset | builtins.list[link.Link],
-    ) -> int | str:
-        """Sends an API request to create an asset.
-
-        Returns:
-            id of the created asset.
-        """
-        request = api_assets.CreateAssetAPIRequest(asset)
-        response = api_runner.execute(request)
-        asset_id = response["data"]["createAsset"]["asset"]["id"]
-        return typing.cast(int | str, asset_id)
-
-    def _create_scan_from_agent_group_definition(
-        self,
-        api_runner: authenticated_runner.AuthenticatedAPIRunner,
-        asset_id: int | str,
-        name: typing.Optional[str],
-        agents: builtins.list[AgentType],
-        title: typing.Optional[str],
-    ) -> bool:
-        """Sends an API request to create a scan that runs the agents of the agent group definition.
-
-        Returns:
-            True once the scan is created, False when the API does not offer this request yet.
-        """
-        request = create_scan_from_agent_group_definition.CreateScanFromAgentGroupDefinitionAPIRequest(
-            title, asset_id, name, agents
-        )
-        try:
-            api_runner.execute_ubjson_request(request)
-        except runner.ResponseError as error:
-            if any(
-                unknown_error in str(error)
-                for unknown_error in _SCAN_FROM_AGENT_GROUP_DEFINITION_UNKNOWN_ERRORS
-            ):
-                logger.debug(
-                    "The API cannot create a scan from an agent group definition: %s",
-                    error,
-                )
-                return False
-            raise
-        return True
-
-    def _create_scan(
-        self,
-        api_runner: runner.APIRunner,
-        asset_id: int | str,
-        agent_group_id: int | str,
-        title: typing.Optional[str],
-    ) -> None:
-        """Sends an API request to create a scan."""
-        request = create_agent_scan.CreateAgentScanAPIRequest(
-            title, asset_id, agent_group_id
-        )
-        _ = api_runner.execute(request)
 
     def link_agent_group_scan(
         self,

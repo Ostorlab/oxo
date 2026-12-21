@@ -15,7 +15,7 @@ from ostorlab.runtimes import registry
                     Specify which runtime to use: \n
                     local: on you local machine\n
                     litelocal: stripped down local runtime\n
-                    cloud: on Ostorlab cloud, (requires login)\n
+                    cloud: list, stop and inspect Ostorlab cloud scans, running scans is not supported (requires login)\n
                     hybrid: running partially on Ostorlab cloud and partially on the local machine\n
                    """,
     default="local",
