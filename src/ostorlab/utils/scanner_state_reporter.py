@@ -6,6 +6,7 @@ from typing import Optional
 
 from ostorlab.apis import add_scanner_state
 from ostorlab.apis.runners import authenticated_runner
+from ostorlab.apis.runners import runner as api_runner
 from ostorlab.utils import definitions
 
 logger = logging.getLogger(__name__)
@@ -74,10 +75,11 @@ class ScannerStateReporter:
             api_key=self._reporting_engine_api_key,
             endpoint=self._api_url,
         )
-        response = runner.execute(
-            add_scanner_state.AddScannerStateAPIRequest(state=state)
-        )
-        if state.doctor_results is not None and "errors" in (response or {}):
+        try:
+            _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
+        except api_runner.ResponseError:
+            if state.doctor_results is None:
+                raise
             # A platform that does not know the doctor results yet refuses the whole state: send it without them
             # so the scanner keeps showing as online.
             logger.warning(

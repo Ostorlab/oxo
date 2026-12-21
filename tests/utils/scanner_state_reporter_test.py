@@ -2,8 +2,10 @@
 
 import json
 
+import pytest
 import pytest_mock
 
+from ostorlab.apis.runners import runner as api_runner
 from ostorlab.utils import scanner_state_reporter
 from ostorlab.utils.definitions import ScannerState
 
@@ -115,7 +117,7 @@ def testReport_whenPlatformRefusesDoctorResults_resendsTheStateWithoutThem(
         "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
     )
     runner_mock.return_value.execute.side_effect = [
-        {"errors": [{"message": "Unknown field 'doctorResults'"}]},
+        api_runner.ResponseError("Response errors: Unknown field 'doctorResults'"),
         {"data": {}},
     ]
     reporter = scanner_state_reporter.ScannerStateReporter(
@@ -145,3 +147,20 @@ def testReport_withoutDoctorResults_doesNotSendTheField(
 
     request = runner_mock.return_value.execute.call_args.args[0]
     assert "doctorResults" not in json.loads(request.data["variables"])["scannerState"]
+
+
+def testReport_whenPlatformRefusesAStateWithoutDoctorResults_raises(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.side_effect = api_runner.ResponseError("boom")
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+
+    with pytest.raises(api_runner.ResponseError):
+        reporter.report()
+
+    assert runner_mock.return_value.execute.call_count == 1
