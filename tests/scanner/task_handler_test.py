@@ -546,6 +546,7 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
     fetching = threading.Event()
     fetched = threading.Event()
     claimed = threading.Event()
+    completed = threading.Event()
 
     def _execute(request: Any) -> dict[str, Any]:
         if isinstance(request, scanner_tasks.ScannerTasksAPIRequest):
@@ -554,6 +555,8 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
             return {"data": {"scannerTasks": [_reachability_task("24", [])]}}
         if isinstance(request, scanner_tasks.ClaimScannerTaskAPIRequest):
             claimed.set()
+        if isinstance(request, scanner_tasks.CompleteScannerTaskAPIRequest):
+            completed.set()
         return {"data": {}}
 
     runner = mocker.MagicMock()
@@ -567,11 +570,12 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
     with handler.pause() as paused:
         fetched.set()
         claimed_during_pause = claimed.wait(timeout=0.3)
-    claimed_after_pause = claimed.wait(timeout=5)
+    completed_after_pause = completed.wait(timeout=5)
 
     assert paused is True
     assert claimed_during_pause is False
-    assert claimed_after_pause is True
+    assert claimed.is_set() is True
+    assert completed_after_pause is True
 
 
 @pytest.mark.parametrize("payload", [{}, {"command": ["ls", "-la"]}, {"command": " "}])
@@ -615,7 +619,7 @@ def testProcessPendingTasks_whenResultHasNulCharacters_replacesThemEverywhere(
             "targets": [
                 {
                     "target": "a\x00b",
-                    "checks": [{"ok": False, "error": "bad host a\x00b", "port": 80}],
+                    "checks": [{"ok": False, "error": "bad host a\x00b", "k\x00": 80}],
                 }
             ],
         },
@@ -630,7 +634,7 @@ def testProcessPendingTasks_whenResultHasNulCharacters_replacesThemEverywhere(
     assert _completions(runner)[0]["result"]["targets"] == [
         {
             "target": "a\ufffdb",
-            "checks": [{"ok": False, "error": "bad host a\ufffdb", "port": 80}],
+            "checks": [{"ok": False, "error": "bad host a\ufffdb", "k\ufffd": 80}],
         }
     ]
 

@@ -50,11 +50,11 @@ def _creation_order(task: dict[str, Any]) -> tuple[str, int]:
 
 
 def _replace_nul(value: Any) -> Any:
-    """Replace NUL in every string of the value: the platform database cannot store it in JSON."""
+    """Replace NUL in every string of the value, mapping keys included: the platform database cannot store it in JSON."""
     if isinstance(value, str):
         return value.replace("\x00", "\N{REPLACEMENT CHARACTER}")
     if isinstance(value, dict):
-        return {key: _replace_nul(item) for key, item in value.items()}
+        return {_replace_nul(key): _replace_nul(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_replace_nul(item) for item in value]
     return value
