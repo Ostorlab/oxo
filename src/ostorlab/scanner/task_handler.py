@@ -150,14 +150,20 @@ class TaskHandler:
         payload = json.loads(task.get("payload") or "{}")
         kind = task.get("kind")
         if kind == COMMAND_KIND:
-            result = command_task.run_command(command=payload["command"])
+            command = payload.get("command")
+            if isinstance(command, str) is False or command.strip() == "":
+                raise ValueError("The command must be a non-empty string.")
+            result = command_task.run_command(command=command)
             return command_task.is_successful(result), result
         if kind == REACHABILITY_KIND:
             targets = payload.get("targets") or []
             if isinstance(targets, list) is False or any(
-                isinstance(target, str) is False for target in targets
+                isinstance(target, str) is False or target.strip() == ""
+                for target in targets
             ):
-                raise ValueError("The reachability targets must be a list of strings.")
+                raise ValueError(
+                    "The reachability targets must be a list of non-empty strings."
+                )
             result = reachability_task.run_reachability(
                 platform_endpoints=self._platform_endpoints, targets=targets
             )

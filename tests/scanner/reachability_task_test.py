@@ -6,6 +6,7 @@ import threading
 from typing import Any
 
 import httpx
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.scanner import reachability_task
@@ -33,12 +34,16 @@ def _mock_network(
         "ostorlab.scanner.reachability_task.socket.create_connection",
         side_effect=_connect,
     )
-    stream = mocker.patch("ostorlab.scanner.reachability_task.httpx.stream")
-    stream.return_value.__enter__.return_value = httpx.Response(status_code=status_code)
-    mocker.patch(
-        "ostorlab.scanner.reachability_task.httpx.get",
-        side_effect=AssertionError("The response body must not be buffered."),
+    client = _mock_client(mocker)
+    client.stream.return_value.__enter__.return_value = httpx.Response(
+        status_code=status_code
     )
+    client.get.side_effect = AssertionError("The response body must not be buffered.")
+
+
+def _mock_client(mocker: plugin.MockerFixture) -> Any:
+    client_class = mocker.patch("ostorlab.scanner.reachability_task.httpx.Client")
+    return client_class.return_value
 
 
 def testCheckTarget_whenUrl_checksDnsUrlPortAndHttp(
@@ -126,9 +131,8 @@ def testCheckTarget_whenUrlIsInvalidForHttpx_reportsAFailedHttpCheck(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_network(mocker)
-    mocker.patch(
-        "ostorlab.scanner.reachability_task.httpx.stream",
-        side_effect=httpx.InvalidURL("Invalid non-printable ASCII character in URL"),
+    _mock_client(mocker).stream.side_effect = httpx.InvalidURL(
+        "Invalid non-printable ASCII character in URL"
     )
 
     result = reachability_task.check_target("https://example.com/\x7f")
@@ -160,8 +164,8 @@ def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
         release.wait(timeout=5)
         return httpx.Response(status_code=200)
 
-    stream = mocker.patch("ostorlab.scanner.reachability_task.httpx.stream")
-    stream.return_value.__enter__.side_effect = _slow_answer
+    client = _mock_client(mocker)
+    client.stream.return_value.__enter__.side_effect = _slow_answer
 
     result = reachability_task.check_target("https://example.com")
     release.set()
@@ -170,6 +174,7 @@ def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
     assert http_check["ok"] is False
     assert http_check["error"].startswith("TimeoutError: ")
     assert http_check["duration_seconds"] < 2
+    client.close.assert_called_once()
 
 
 def testRunReachability_whenTargetHostCannotBeEncoded_failsItsChecksAndKeepsTheOthers(
@@ -207,3 +212,59 @@ def testCheckTarget_whenHostLabelIsEmpty_reportsFailedChecksWithoutRaising() -> 
 
     assert result["checks"][0]["check"] == "dns"
     assert all(check["ok"] is False for check in result["checks"])
+
+
+def testCheckTarget_whenHttpRequestRaisesAnUnexpectedError_reportsThatError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    _mock_client(mocker).stream.side_effect = UnicodeError("label empty or too long")
+
+    result = reachability_task.check_target("https://example.com")
+
+    http_check = result["checks"][2]
+    assert http_check["ok"] is False
+    assert http_check["error"] == "UnicodeError: label empty or too long"
+
+
+def testCheckTarget_whenDnsAnswerIsSlow_failsTheCheckAtTheDeadline(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch.object(
+        reachability_task, "CHECK_TIMEOUT", datetime.timedelta(seconds=0.2)
+    )
+    release = threading.Event()
+
+    def _slow_resolve(*args: Any, **kwargs: Any) -> list[Any]:
+        release.wait(timeout=5)
+        return []
+
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        side_effect=_slow_resolve,
+    )
+
+    result = reachability_task.check_target("https://example.com")
+    release.set()
+
+    dns_check = result["checks"][0]
+    assert dns_check["ok"] is False
+    assert dns_check["error"].startswith("TimeoutError: ")
+    assert dns_check["duration_seconds"] < 2
+
+
+@pytest.mark.parametrize("target", ["", "   "])
+def testCheckTarget_whenTargetIsEmpty_failsWithoutProbing(
+    mocker: plugin.MockerFixture, target: str
+) -> None:
+    _mock_network(mocker)
+    getaddrinfo = mocker.patch("ostorlab.scanner.reachability_task.socket.getaddrinfo")
+
+    result = reachability_task.check_target(target)
+
+    getaddrinfo.assert_not_called()
+    assert result["target"] == ""
+    assert len(result["checks"]) == 1
+    assert result["checks"][0]["ok"] is False
+    assert result["checks"][0]["error"] == "ValueError: Empty target."

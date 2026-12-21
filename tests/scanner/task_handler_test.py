@@ -3,6 +3,7 @@
 import json
 import sys
 import threading
+import time
 from typing import Any
 
 import httpx
@@ -395,6 +396,8 @@ def _reachability_task(task_id: str, targets: Any) -> dict[str, Any]:
         "example.com",
         ["example.com", 42],
         {"host": "example.com"},
+        ["example.com", ""],
+        ["   "],
     ],
 )
 def testProcessPendingTasks_whenReachabilityTargetsAreNotAListOfStrings_completesTaskAsFailed(
@@ -412,7 +415,7 @@ def testProcessPendingTasks_whenReachabilityTargetsAreNotAListOfStrings_complete
     completions = _completions(runner)
     assert completions[0]["succeeded"] is False
     assert completions[0]["result"]["error"] == (
-        "ValueError: The reachability targets must be a list of strings."
+        "ValueError: The reachability targets must be a list of non-empty strings."
     )
 
 
@@ -522,8 +525,39 @@ def testIsRunning_whileATaskRunsAndAfterIt_reportsTheWorkerState(
     started.wait(timeout=5)
     running = handler.is_running()
     release.set()
-    assert handler._worker is not None
-    handler._worker.join(timeout=5)
+    deadline = time.monotonic() + 5
+    while handler.is_running() is True and time.monotonic() < deadline:
+        time.sleep(0.01)
 
     assert running is True
     assert handler.is_running() is False
+
+
+@pytest.mark.parametrize("payload", [{}, {"command": ["ls", "-la"]}, {"command": " "}])
+def testProcessPendingTasks_whenCommandIsNotANonEmptyString_completesTaskAsFailed(
+    mocker: plugin.MockerFixture, payload: dict[str, Any]
+) -> None:
+    run_command = mocker.patch.object(command_task, "run_command")
+    runner = _runner(
+        mocker,
+        tasks=[
+            {
+                "id": "31",
+                "kind": "COMMAND",
+                "status": "PENDING",
+                "payload": json.dumps(payload),
+            }
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    run_command.assert_not_called()
+    completions = _completions(runner)
+    assert completions[0]["succeeded"] is False
+    assert completions[0]["result"]["error"] == (
+        "ValueError: The command must be a non-empty string."
+    )

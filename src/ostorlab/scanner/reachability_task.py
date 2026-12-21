@@ -26,15 +26,32 @@ def _url_host(host: str) -> str:
     return host
 
 
-def _check_dns(host: str) -> dict[str, Any]:
-    started = time.monotonic()
+def _resolve(host: str, outcome: list[list[str] | Exception]) -> None:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        outcome.append(sorted({str(info[4][0]) for info in infos}))
     # A host the idna codec cannot encode, like `example..com`, raises UnicodeError, a ValueError.
     except (OSError, ValueError) as e:
-        return _failed("dns", started, e)
-    addresses = sorted({str(info[4][0]) for info in infos})
+        outcome.append(e)
+
+
+def _check_dns(host: str) -> dict[str, Any]:
+    started = time.monotonic()
+    outcome: list[list[str] | Exception] = []
+    # getaddrinfo has no timeout and cannot be cancelled, so the caller stops waiting at the deadline.
+    resolver = threading.Thread(target=_resolve, args=(host, outcome), daemon=True)
+    resolver.start()
+    resolver.join(timeout=CHECK_TIMEOUT.total_seconds())
+    if len(outcome) == 0:
+        return _failed("dns", started, _deadline_error())
+    addresses = outcome[0]
+    if isinstance(addresses, Exception):
+        return _failed("dns", started, addresses)
     return _passed("dns", started, addresses=addresses)
+
+
+def _deadline_error() -> TimeoutError:
+    return TimeoutError(f"No answer within {CHECK_TIMEOUT.total_seconds()} seconds.")
 
 
 def _check_tcp(host: str, port: int) -> dict[str, Any]:
@@ -49,29 +66,32 @@ def _check_tcp(host: str, port: int) -> dict[str, Any]:
     return _passed("tcp", started, port=port)
 
 
-def _request_status(url: str, outcome: list[int | Exception]) -> None:
+def _request_status(
+    client: httpx.Client, url: str, outcome: list[int | Exception]
+) -> None:
     try:
         # Only the status line and headers are read; closing the stream skips the body.
-        with httpx.stream(
-            "GET", url, timeout=CHECK_TIMEOUT.total_seconds()
-        ) as response:
+        with client.stream("GET", url) as response:
             outcome.append(response.status_code)
-    except (httpx.HTTPError, httpx.InvalidURL) as e:
+    # Runs in its own thread: any error must become the check's result, never a thread traceback.
+    except Exception as e:  # noqa: BLE001
         outcome.append(e)
 
 
 def _check_http(url: str) -> dict[str, Any]:
     started = time.monotonic()
     outcome: list[int | Exception] = []
+    client = httpx.Client(timeout=CHECK_TIMEOUT.total_seconds())
     # httpx timeouts are per network operation, so a server dripping bytes needs a deadline on top.
-    request = threading.Thread(target=_request_status, args=(url, outcome), daemon=True)
+    request = threading.Thread(
+        target=_request_status, args=(client, url, outcome), daemon=True
+    )
     request.start()
     request.join(timeout=CHECK_TIMEOUT.total_seconds())
+    # Closing the client closes its socket, so a request still in flight fails on its next read.
+    client.close()
     if len(outcome) == 0:
-        error = TimeoutError(
-            f"No answer within {CHECK_TIMEOUT.total_seconds()} seconds."
-        )
-        return _failed("http", started, error, url=url)
+        return _failed("http", started, _deadline_error(), url=url)
     status_code = outcome[0]
     if isinstance(status_code, Exception):
         return _failed("http", started, status_code, url=url)
@@ -141,6 +161,11 @@ def check_target(target: str) -> dict[str, Any]:
     on each port that accepts the connection.
     """
     target = target.strip()
+    if target == "":
+        return {
+            "target": target,
+            "checks": [_failed("dns", time.monotonic(), ValueError("Empty target."))],
+        }
     checks = _check_url(target) if "://" in target else _check_host(target)
     return {"target": target, "checks": checks}
 
