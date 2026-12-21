@@ -574,7 +574,7 @@ def testProcessPendingTasks_whenResultHasNulCharacters_replacesThemEverywhere(
             "targets": [
                 {
                     "target": "a\x00b",
-                    "checks": [{"ok": False, "error": "bad host a\x00b", "port": 80}],
+                    "checks": [{"ok": False, "error": "bad host a\x00b", "k\x00": 80}],
                 }
             ],
         },
@@ -589,7 +589,7 @@ def testProcessPendingTasks_whenResultHasNulCharacters_replacesThemEverywhere(
     assert _completions(runner)[0]["result"]["targets"] == [
         {
             "target": "a\ufffdb",
-            "checks": [{"ok": False, "error": "bad host a\ufffdb", "port": 80}],
+            "checks": [{"ok": False, "error": "bad host a\ufffdb", "k\ufffd": 80}],
         }
     ]
 
