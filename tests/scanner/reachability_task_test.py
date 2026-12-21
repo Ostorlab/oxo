@@ -22,6 +22,14 @@ from pytest_mock import plugin
 from ostorlab.scanner import reachability_task
 
 
+@pytest.fixture(autouse=True)
+def _no_proxy_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the proxy variables of the host running the tests out of every check."""
+    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+
+
 def _mock_network(
     mocker: plugin.MockerFixture,
     closed: tuple[tuple[str, int], ...] = (),
@@ -551,11 +559,13 @@ def local_url() -> Iterator[str]:
         server.shutdown()
 
 
-def _set_proxy(monkeypatch: pytest.MonkeyPatch, proxy: str, no_proxy: str = "") -> None:
-    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
-        monkeypatch.delenv(name, raising=False)
-        monkeypatch.delenv(name.upper(), raising=False)
-    monkeypatch.setenv("HTTP_PROXY", proxy)
+def _set_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+    proxy: str,
+    no_proxy: str = "",
+    scheme: str = "http",
+) -> None:
+    monkeypatch.setenv(f"{scheme.upper()}_PROXY", proxy)
     monkeypatch.setenv("NO_PROXY", no_proxy)
 
 
@@ -609,6 +619,58 @@ def testCheckTarget_whenAProxyIsConfigured_connectsDirectly(
     result = reachability_task.check_target(local_url)
 
     assert [(check["check"], check["ok"]) for check in result["checks"]] == [
+        ("dns", True),
+        ("tcp", True),
+        ("http", True),
+    ]
+
+
+def testRunReachability_whenAnHttpsProxyIsUnusable_isNotSuccessful(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_proxy(monkeypatch, proxy="http://127.0.0.1:1", scheme="https")
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "https://platform.invalid"}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [(check["check"], check["ok"]) for check in checks] == [("http", False)]
+    assert reachability_task.is_successful(result) is False
+
+
+def testRunReachability_whenAnHttpsProxyAnswers_requestsThePlatformThroughIt(
+    monkeypatch: pytest.MonkeyPatch, mocker: plugin.MockerFixture
+) -> None:
+    _set_proxy(monkeypatch, proxy="http://proxy.invalid:3128", scheme="https")
+    transport_class = mocker.patch(
+        "ostorlab.scanner.reachability_task.httpx.HTTPTransport"
+    )
+    client = _mock_client(mocker)
+    client.stream.return_value.__enter__.return_value = httpx.Response(200)
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "https://platform.invalid"}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [(check["check"], check["ok"]) for check in checks] == [("http", True)]
+    assert transport_class.call_args.kwargs["proxy"] == "http://proxy.invalid:3128"
+    assert reachability_task.is_successful(result) is True
+
+
+def testRunReachability_whenNoProxyCoversTheApexOfADomain_checksAndRequestsItDirectly(
+    monkeypatch: pytest.MonkeyPatch, local_url: str
+) -> None:
+    _set_proxy(monkeypatch, proxy="http://127.0.0.1:1", no_proxy=".localhost")
+    platform_url = local_url.replace("127.0.0.1", "localhost")
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": platform_url}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [(check["check"], check["ok"]) for check in checks] == [
         ("dns", True),
         ("tcp", True),
         ("http", True),

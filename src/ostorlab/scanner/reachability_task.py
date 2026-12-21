@@ -97,15 +97,20 @@ def _request_status(
         outcome.append(e)
 
 
-def _check_http(url: str, is_platform: bool) -> dict[str, Any]:
+def _check_http(
+    url: str, is_platform: bool, proxy: str | None = None
+) -> dict[str, Any]:
     started = time.monotonic()
     outcome: list[int | Exception] = []
     # Internal targets often have a self-signed certificate, which does not make them unreachable.
-    # Scans connect to their targets directly, so only the platform goes through the environment proxy.
+    # The explicit transport stops httpx from reading proxies from the environment on its own, so the
+    # request takes the proxy `_proxy_url` chose; trust_env still loads SSL_CERT_FILE for the platform.
     client = httpx.Client(
         timeout=CHECK_TIMEOUT.total_seconds(),
-        verify=is_platform,
-        trust_env=is_platform,
+        trust_env=False,
+        transport=httpx.HTTPTransport(
+            verify=is_platform, trust_env=is_platform, proxy=proxy
+        ),
     )
     # httpx timeouts are per network operation, so a server dripping bytes needs a deadline on top.
     request = threading.Thread(
@@ -151,11 +156,13 @@ def _failed(
     }
 
 
-def _uses_proxy(scheme: str, host: str, port: int | None) -> bool:
+def _proxy_url(scheme: str, host: str, port: int | None) -> str | None:
+    """The environment proxy for the URL, or None when there is none or NO_PROXY covers the host."""
     proxies = urllib_request.getproxies()
-    if scheme not in proxies and "all" not in proxies:
-        return False
-    return bool(urllib_request.proxy_bypass(f"{host}:{port}")) is False
+    proxy = proxies.get(scheme, proxies.get("all"))
+    if proxy is None or urllib_request.proxy_bypass(f"{host}:{port}"):
+        return None
+    return proxy if "://" in proxy else f"http://{proxy}"
 
 
 def _check_url(url: str, is_platform: bool) -> list[dict[str, Any]]:
@@ -170,15 +177,17 @@ def _check_url(url: str, is_platform: bool) -> list[dict[str, Any]]:
         port = parsed.port or DEFAULT_PORTS.get(parsed.scheme)
     except ValueError as e:
         return [_failed("tcp", time.monotonic(), e)]
+    # Scans connect to their targets directly, so only the platform goes through the environment proxy.
+    proxy = _proxy_url(parsed.scheme, host, port) if is_platform is True else None
     checks = []
     # Behind a proxy the scanner may neither resolve nor connect to the platform itself, and never has to.
-    if is_platform is False or _uses_proxy(parsed.scheme, host, port) is False:
+    if proxy is None:
         dns_check = _check_dns(host)
         checks.append(dns_check)
         if port is not None:
             checks.append(_check_tcp(dns_check, port))
     if parsed.scheme in DEFAULT_PORTS:
-        checks.append(_check_http(url, is_platform=is_platform))
+        checks.append(_check_http(url, is_platform=is_platform, proxy=proxy))
     else:
         unsupported = ValueError(f"Unsupported scheme {parsed.scheme!r}.")
         checks.append(_failed("http", time.monotonic(), unsupported, url=url))
