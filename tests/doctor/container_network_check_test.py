@@ -1,0 +1,143 @@
+"""Unit tests for the Container network doctor check."""
+
+import ipaddress
+
+from pytest_mock import plugin
+
+from ostorlab.doctor import check
+from ostorlab.doctor import container_network_check
+from ostorlab.doctor import network
+
+_MODULE = "ostorlab.doctor.container_network_check"
+TARGET = "https://intranet.example.com/"
+
+
+def _mock_probes(
+    mocker: plugin.MockerFixture,
+    container_blocked: set[str] | None = None,
+    host_blocked: set[str] | None = None,
+) -> None:
+    container_blocked = container_blocked or set()
+    host_blocked = host_blocked or set()
+
+    def from_container(urls: list[str]) -> dict[str, network.ProbeResult]:
+        return {
+            url: network.ProbeResult(
+                url=url,
+                reachable=url not in container_blocked,
+                error=None
+                if url not in container_blocked
+                else "the connection times out",
+            )
+            for url in urls
+        }
+
+    def from_host(url: str) -> network.ProbeResult:
+        return network.ProbeResult(
+            url=url,
+            reachable=url not in host_blocked,
+            error=None if url not in host_blocked else "the connection times out",
+        )
+
+    mocker.patch(f"{_MODULE}.network.probe_from_container", side_effect=from_container)
+    mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
+    mocker.patch(f"{_MODULE}._overlaps", return_value=[])
+
+
+def testCheckContainerNetwork_whenAllReachable_returnsOk(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.status == check.Status.OK
+    assert result.summary == "5 addresses reachable from containers"
+
+
+def testCheckContainerNetwork_whenTargetBlockedOnlyForContainers_returnsFirewallError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET})
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.status == check.Status.ERROR
+    assert (
+        f"✗ Target {TARGET}: reachable from this machine, not from a container "
+        "(the connection times out)" in result.details
+    )
+    assert result.fix is not None
+    assert "firewall rule" in result.fix
+    assert "intranet.example.com:443" in result.fix
+
+
+def testCheckContainerNetwork_whenTargetUnreachableEverywhere_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET}, host_blocked={TARGET})
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None
+    assert "intranet.example.com:443" in result.fix
+
+
+def testCheckContainerNetwork_whenTestContainerCannotRun_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_container",
+        side_effect=network.ContainerProbeError("pull access denied"),
+    )
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.summary == "could not start a test container"
+
+
+def testOverlaps_whenDockerSubnetCoversACompanyRoute_reportsIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}._host_routes",
+        return_value=[ipaddress.IPv4Network("172.18.4.0/24")],
+    )
+    mocker.patch(
+        f"{_MODULE}._docker_subnets",
+        return_value={
+            "bridge": ipaddress.IPv4Network("172.17.0.0/16"),
+            "ostorlab": ipaddress.IPv4Network("172.18.0.0/16"),
+        },
+    )
+
+    overlaps = container_network_check._overlaps()
+
+    assert overlaps == [
+        "Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24"
+    ]
+
+
+def testHostRoutes_skipsDefaultRouteAndDockerInterfaces(
+    mocker: plugin.MockerFixture, tmp_path: object
+) -> None:
+    routes = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n"
+        "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\n"
+        "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+    )
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+    mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
+
+    result = container_network_check._host_routes()
+
+    assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
