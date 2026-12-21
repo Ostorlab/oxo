@@ -420,6 +420,28 @@ def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
     assert fast["checks"] == [{"check": "dns", "ok": True}]
 
 
+def testRunReachability_whenACheckRaises_doesNotStartTheQueuedChecks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(reachability_task, "MAX_CONCURRENT_CHECKS", 1)
+    queued_started = threading.Event()
+
+    def _check_target(target: str) -> dict[str, Any]:
+        if target == "queued":
+            queued_started.set()
+            return {"target": target, "checks": []}
+        raise ImportError("No socksio")
+
+    mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+
+    with pytest.raises(ImportError, match="No socksio"):
+        reachability_task.run_reachability(
+            platform_endpoints={}, targets=["failing", "queued"]
+        )
+
+    assert queued_started.wait(timeout=0.3) is False
+
+
 def testRunReachability_whenChecksRun_neverHoldBackTheInterpreterExit(
     mocker: plugin.MockerFixture,
 ) -> None:
