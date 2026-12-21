@@ -368,19 +368,23 @@ def testRunReachability_whenSeveralTargets_checksThemConcurrentlyAndKeepsTheirOr
 def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
     mocker: plugin.MockerFixture,
 ) -> None:
-    _mock_network(mocker)
     mocker.patch.object(
         reachability_task, "TASK_TIMEOUT", datetime.timedelta(seconds=1)
     )
     release = threading.Event()
 
-    def _resolve(host: str, *args: Any, **kwargs: Any) -> list[Any]:
-        if host.startswith("slow") is True:
+    def _check_target(target: str) -> dict[str, Any]:
+        if "slow" in target:
             release.wait(timeout=8)
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", 0))]
+        return {"target": target, "checks": [{"check": "dns", "ok": True}]}
 
-    mocker.patch(
-        "ostorlab.scanner.reachability_task.socket.getaddrinfo", side_effect=_resolve
+    def _check_endpoint(name: str, url: str) -> dict[str, Any]:
+        release.wait(timeout=8)
+        return {"name": name, "url": url, "checks": []}
+
+    mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+    mocker.patch.object(
+        reachability_task, "check_endpoint", side_effect=_check_endpoint
     )
     started = time.monotonic()
 
@@ -390,10 +394,6 @@ def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
     )
     duration = time.monotonic() - started
     release.set()
-    # The released checks must end while the network is still mocked.
-    for thread in threading.enumerate():
-        if thread.name.startswith("ThreadPoolExecutor") is True:
-            thread.join(timeout=5)
 
     assert duration < 5
     assert result["platform"][0]["name"] == "api"
@@ -407,4 +407,32 @@ def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
     assert slow["checks"][0]["error"] == (
         "TimeoutError: Not checked within the 1 seconds allowed for the task."
     )
-    assert all(check["ok"] is True for check in fast["checks"])
+    assert slow["checks"][0]["duration_seconds"] >= 0.9
+    assert fast["checks"] == [{"check": "dns", "ok": True}]
+
+
+def testRunReachability_whenChecksRun_neverHoldBackTheInterpreterExit(
+    mocker: plugin.MockerFixture,
+) -> None:
+    daemons = []
+
+    def _check_target(target: str) -> dict[str, Any]:
+        daemons.append(threading.current_thread().daemon)
+        return {"target": target, "checks": []}
+
+    mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+
+    reachability_task.run_reachability(platform_endpoints={}, targets=["a", "b"])
+
+    assert daemons == [True, True]
+
+
+def testRunReachability_whenACheckRaises_raisesTheError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        reachability_task, "check_target", side_effect=ImportError("No socksio")
+    )
+
+    with pytest.raises(ImportError, match="No socksio"):
+        reachability_task.run_reachability(platform_endpoints={}, targets=["a"])
