@@ -436,15 +436,28 @@ def testRunReachability_whenChecksRun_neverHoldBackTheInterpreterExit(
     assert daemons == [True, True]
 
 
-def testRunReachability_whenACheckRaises_raisesTheError(
+def testRunReachability_whenACheckRaises_raisesTheErrorWithoutWaitingForTheOthers(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch.object(
-        reachability_task, "check_target", side_effect=ImportError("No socksio")
-    )
+    release = threading.Event()
+
+    def _check_target(target: str) -> dict[str, Any]:
+        if target == "slow":
+            release.wait(timeout=8)
+            return {"target": target, "checks": []}
+        raise ImportError("No socksio")
+
+    mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+    started = time.monotonic()
 
     with pytest.raises(ImportError, match="No socksio"):
-        reachability_task.run_reachability(platform_endpoints={}, targets=["a"])
+        reachability_task.run_reachability(
+            platform_endpoints={}, targets=["slow", "failing"]
+        )
+    duration = time.monotonic() - started
+    release.set()
+
+    assert duration < 5
 
 
 class _OkHandler(http.server.BaseHTTPRequestHandler):
