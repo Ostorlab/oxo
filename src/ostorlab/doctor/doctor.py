@@ -22,7 +22,8 @@ def run_checks(checks: Sequence[check.Check] | None = None) -> list[check.CheckR
     for run_check in checks:
         try:
             results.append(run_check())
-        except Exception as e:  # noqa: BLE001 - a broken check must not hide the others.
+        # A broken check must not hide the results of the others.
+        except Exception as e:
             logger.exception("Doctor check %s crashed.", run_check.__name__)
             results.append(
                 check.CheckResult(
