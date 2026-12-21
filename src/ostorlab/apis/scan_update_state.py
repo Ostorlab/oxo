@@ -53,6 +53,7 @@ class ScanUpdateStateAPIRequest(request.APIRequest):
                     ... on LinuxElfAssetType { path contentUrl }
                     ... on LinuxDebAssetType { path contentUrl }
                     ... on LinuxRpmAssetType { path contentUrl }
+                    ... on LinuxAlpineAssetType { path contentUrl }
                     ... on WindowsPeAssetType { path contentUrl }
                     ... on WindowsMsiAssetType { path contentUrl }
                     ... on SourceCodeAssetType { path contentUrl language }

@@ -35,6 +35,7 @@ from ostorlab.assets import ios_testflight
 from ostorlab.assets import ipv4
 from ostorlab.assets import ipv6
 from ostorlab.assets import link as link_asset
+from ostorlab.assets import linux_alpine
 from ostorlab.assets import linux_deb
 from ostorlab.assets import linux_elf
 from ostorlab.assets import linux_rpm
@@ -390,6 +391,14 @@ def _extract_assets(asset_data: Optional[dict[str, Any]]) -> list[asset.Asset]:
     elif typename == "LinuxRpmAssetType":
         return [
             linux_rpm.LinuxRpm(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+    elif typename == "LinuxAlpineAssetType":
+        return [
+            linux_alpine.LinuxAlpine(
                 content=kwargs.get("content"),
                 path=kwargs.get("path"),
                 content_url=kwargs.get("contentUrl"),
