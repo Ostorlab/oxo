@@ -2,6 +2,7 @@
 
 import collections
 
+import pytest
 from docker import errors
 from pytest_mock import plugin
 
@@ -52,6 +53,8 @@ def testCheckDisk_whenBelowMinimum_returnsErrorWithFix(
 
     assert result is not None
     assert result.status == check.Status.ERROR
+    assert result.summary == "18 GB free of 500 GB in /var/lib/docker"
+    assert result.details == ["Scans need at least 30 GB free to download the agents."]
     assert (
         result.fix == "Free 12 GB on the disk holding /var/lib/docker, or grow it. "
         "A scanner should have 250 GB for Docker images."
@@ -106,3 +109,18 @@ def testCheckDisk_whenDockerDoesNotAnswer_isLeftOut(
     result = disk_check.check_disk(check.Context())
 
     assert result is None
+
+
+@pytest.mark.parametrize("info", [{}, {"DockerRootDir": ""}])
+def testCheckDisk_whenDockerAnswersWithoutItsRootDir_returnsWarning(
+    mocker: plugin.MockerFixture, info: dict[str, str]
+) -> None:
+    client = mocker.MagicMock()
+    client.info.return_value = info
+    mocker.patch("ostorlab.doctor.disk_check.docker.from_env", return_value=client)
+
+    result = disk_check.check_disk(check.Context())
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.summary == "Docker does not say where it stores its images"

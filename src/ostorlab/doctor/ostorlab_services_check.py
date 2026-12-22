@@ -10,6 +10,8 @@ from ostorlab.doctor import network
 NAME = "Ostorlab services"
 DOCKER_HUB_REGISTRY_URL = "https://registry-1.docker.io/v2/"
 DOCKER_HUB_AUTH_URL = "https://auth.docker.io/token"
+# Docker Hub redirects image downloads to its CDN: a firewall that only allows the registry still fails the pulls.
+DOCKER_HUB_DOWNLOADS_URL = "https://production.cloudflare.docker.com/"
 
 
 def endpoints(context: check.Context) -> dict[str, str]:
@@ -21,6 +23,7 @@ def endpoints(context: check.Context) -> dict[str, str]:
         or scanner_runner.SCANNER_GRAPHQL_ENDPOINT,
         "Docker Hub registry": DOCKER_HUB_REGISTRY_URL,
         "Docker Hub authentication": DOCKER_HUB_AUTH_URL,
+        "Docker Hub downloads": DOCKER_HUB_DOWNLOADS_URL,
     }
 
 
