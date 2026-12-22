@@ -2,6 +2,7 @@
 
 import ipaddress
 
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.doctor import check
@@ -203,7 +204,7 @@ def testCheckContainerNetwork_whenOneTargetIsBlockedForContainersAndOneEverywher
     assert "Open access from this machine to unreachable.example.com:443." in result.fix
 
 
-def testCheckContainerNetwork_whenThisMachineUsesAProxy_saysContainersDoNotUseIt(
+def testCheckContainerNetwork_whenAProxyIsSet_saysContainersDoNotUseIt(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_probes(mocker, container_blocked={TARGET})
@@ -216,7 +217,9 @@ def testCheckContainerNetwork_whenThisMachineUsesAProxy_saysContainersDoNotUseIt
     )
 
     assert result.fix is not None
-    assert "through the proxy in HTTPS_PROXY" in result.fix
+    assert "HTTPS_PROXY is set on this machine, the scan containers do not use it" in (
+        result.fix
+    )
 
 
 def testCheckContainerNetwork_whenATargetHasNoScheme_probesItOverHttps(
@@ -232,16 +235,20 @@ def testCheckContainerNetwork_whenATargetHasNoScheme_probesItOverHttps(
     assert "✓ Target https://intranet.example.com" in result.details
 
 
+@pytest.mark.parametrize(
+    "target",
+    ["ftp://files.example.com", "https://example.com:bad", "https://[::1"],
+)
 def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
-    mocker: plugin.MockerFixture,
+    mocker: plugin.MockerFixture, target: str
 ) -> None:
     _mock_probes(mocker)
 
     result = container_network_check.check_container_network(
-        check.Context(targets=("ftp://files.example.com",))
+        check.Context(targets=(target,))
     )
 
     assert result.status == check.Status.WARNING
-    assert "✗ Target ftp://files.example.com: not a URL" in result.details
+    assert f"✗ Target {target}: not a URL" in result.details
     assert result.fix is not None
     assert "None:" not in result.fix

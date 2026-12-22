@@ -18,7 +18,7 @@ NAME = "Container network"
 ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
 _DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx", "docker_gwbridge")
-# The proxy variables httpx follows for the probes from this machine. The scan containers do not get them.
+# Proxy variables of this machine. The scan containers do not get them.
 _PROXY_VARIABLES = (
     "HTTPS_PROXY",
     "https_proxy",
@@ -91,16 +91,21 @@ def _overlaps() -> list[str]:
 
 
 def _target_url(target: str) -> str | None:
-    """The target as a URL, https when no scheme is given. None when it has no host."""
+    """The target as a URL, https when no scheme is given. None when it has no host or a malformed one."""
     url = target if "://" in target else f"https://{target}"
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or parsed.hostname is None:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        # .port raises ValueError for a port that is not a number or out of range.
+        if parsed.scheme not in ("http", "https") or parsed.hostname is None:
+            return None
+        _ = parsed.port
+    except ValueError:
         return None
     return url
 
 
 def _host_proxy() -> str | None:
-    """The proxy variable this machine's probes go through, None without one."""
+    """The first proxy variable set on this machine, None without one."""
     return next(
         (name for name in _PROXY_VARIABLES if len(os.environ.get(name, "")) > 0), None
     )
@@ -177,8 +182,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         proxy = _host_proxy()
         if proxy is not None:
             fixes.append(
-                f"This machine reaches them through the proxy in {proxy}; the scan containers do not use it, "
-                "so they need direct access."
+                f"{proxy} is set on this machine, the scan containers do not use it: if this machine reaches "
+                "them through that proxy, the containers need direct access."
             )
     if len(unreachable_targets) > 0:
         fixes.append(
