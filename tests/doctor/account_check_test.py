@@ -438,4 +438,4 @@ def testCheckAccount_whenTheScanningEngineAnswersAnErrorPage_showsOnlyTheStatus(
 
     assert result is not None
     assert result.status == check.Status.WARNING
-    assert result.details == ["Response status code is 502"]
+    assert result.details == ["the scanning engine answers with an error (HTTP 502)"]

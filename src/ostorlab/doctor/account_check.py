@@ -202,6 +202,11 @@ def _engine_error(error: Exception) -> str:
     if isinstance(error, (httpx.TransportError, OSError)) is True:
         return f"could not connect to the scanning engine: {network.describe(error)}"
     # e.g. a proxy's 502 page: the status, never the whole page.
+    prefix = "Response status code is "
+    message = str(error)
+    if message.startswith(prefix) is True:
+        status = message[len(prefix) :].partition(":")[0]
+        return f"the scanning engine answers with an error (HTTP {status})"
     return _error_detail(error)
 
 
