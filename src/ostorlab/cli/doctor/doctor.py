@@ -1,4 +1,4 @@
-"""Doctor command: check that this machine can run scans and show how to fix what is missing."""
+"""`oxo scanner doctor`: check that this machine can run scans and show how to fix what is missing."""
 
 import json
 from collections.abc import Sequence
@@ -9,9 +9,10 @@ from rich import text as rich_text
 from ostorlab import configuration_manager as config_manager
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import input_validators
-from ostorlab.cli.rootcli import rootcli
+from ostorlab.cli.scanner import scanner as scanner_cli
 from ostorlab.doctor import check
 from ostorlab.doctor import doctor as doctor_runner
+from ostorlab.scanner import saved_credentials
 
 console = cli_console.Console()
 
@@ -52,10 +53,10 @@ def render(results: Sequence[check.CheckResult]) -> None:
         )
 
 
-@rootcli.command()
+@scanner_cli.scanner.command(name="doctor")
 @click.option(
     "--scanner-id",
-    help="The scanner identifier, to also check the scanner setup.",
+    help="The scanner identifier. Defaults to the scanner last started on this machine by this user.",
     required=False,
 )
 @click.option(
@@ -96,9 +97,31 @@ def doctor(
 
     Exits with code 1 when a problem blocks scans.
     """
+    saved = saved_credentials.load()
+    if scanner_id is None and saved is not None:
+        scanner_id = saved.scanner_id
+    # A key given on the command line or saved by `oxo auth login` wins over the one the scanner was started with.
+    api_key = (ctx.obj or {}).get(
+        "api_key"
+    ) or config_manager.ConfigurationManager().api_key
+    if api_key is None and saved is not None and saved.scanner_id == scanner_id:
+        api_key = saved.api_key
+    if saved is not None and saved.scanner_id == scanner_id:
+        api_url = api_url or saved.api_url
+        scanner_url = scanner_url or saved.scanner_url
+    if as_json is False:
+        if scanner_id is None:
+            console.print(
+                rich_text.Text(
+                    "No scanner found on this machine for this user: only the machine is checked. Run it as the "
+                    "user that runs the scanner, or pass --scanner-id and --api-key.",
+                    style="yellow",
+                )
+            )
+        else:
+            console.print(rich_text.Text(f"Scanner {scanner_id}", style="bold"))
     context = check.Context(
-        api_key=config_manager.ConfigurationManager().api_key
-        or (ctx.obj or {}).get("api_key"),
+        api_key=api_key,
         scanner_id=scanner_id,
         api_url=api_url,
         scanner_url=scanner_url,

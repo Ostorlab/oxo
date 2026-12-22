@@ -29,6 +29,12 @@ _FETCH_RUNNER_TARGET = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _save_credentials_mock(mocker: plugin.MockerFixture) -> Any:
+    """Never write the identity of a test scanner into the user's real configuration."""
+    return mocker.patch("ostorlab.cli.scanner.scanner.saved_credentials.save")
+
+
 def _remove_scanner_file_handlers() -> None:
     root_logger = logging.getLogger()
     for handler in list(root_logger.handlers):
@@ -843,3 +849,32 @@ def testScannerCommandInvocation_whenCredentialMissing_forwardsNoCredential(
 
     assert result.exit_code == 0
     assert _forwarded_logging_credential(start_scanner_mock) is None
+
+
+def testScannerCommandInvocation_always_savesTheScannerForTheDoctor(
+    mocker: plugin.MockerFixture, _save_credentials_mock: Any
+) -> None:
+    mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
+    runner = click_testing.CliRunner()
+
+    runner.invoke(
+        rootcli.rootcli,
+        ["--api-key", "key", "scanner", "--no-daemon", "--scanner-id", "scanner-1"],
+    )
+
+    saved = _save_credentials_mock.call_args.args[0]
+    assert saved.scanner_id == "scanner-1"
+    assert saved.api_key == "key"
+
+
+def testScannerCommandInvocation_withoutScannerId_exitsWithUsageError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    start_scanner_mock = mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, ["scanner", "--no-daemon"])
+
+    assert result.exit_code == 2
+    assert "Missing option '--scanner-id'" in result.output
+    start_scanner_mock.assert_not_called()

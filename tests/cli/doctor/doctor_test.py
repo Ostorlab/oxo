@@ -1,14 +1,23 @@
-"""Unit tests for the ostorlab doctor command."""
+"""Unit tests for the oxo scanner doctor command."""
 
 import json
 
+import pytest
 from click import testing as click_testing
 from pytest_mock import plugin
 
 from ostorlab.cli import rootcli
 from ostorlab.doctor import check
+from ostorlab.scanner import saved_credentials
 
 _RUN_CHECKS = "ostorlab.cli.doctor.doctor.doctor_runner.run_checks"
+_LOAD = "ostorlab.cli.doctor.doctor.saved_credentials.load"
+
+
+@pytest.fixture(autouse=True)
+def _no_saved_scanner(mocker: plugin.MockerFixture) -> None:
+    """Never read the scanner saved on the machine running the tests."""
+    mocker.patch(_LOAD, return_value=None)
 
 
 def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
@@ -26,7 +35,7 @@ def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["doctor"])
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
     assert result.exit_code == 0
     assert "[✓] Docker: Docker 27.3.1, swarm mode active" in result.output
@@ -52,7 +61,7 @@ def testDoctor_whenACheckFails_printsTheFixAndExitsOne(
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["doctor"])
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
     assert result.exit_code == 1
     assert "[✗] Docker: Docker is not running" in result.output
@@ -73,7 +82,7 @@ def testDoctor_withJsonFlag_printsTheResultsAsJson(
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["doctor", "--json"])
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor", "--json"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == [
@@ -93,7 +102,7 @@ def testDoctor_whenNoCheckRuns_saysSoInsteadOfNoIssues(
     mocker.patch(_RUN_CHECKS, return_value=[])
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["doctor"])
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
     assert result.exit_code == 0
     assert "No checks ran." in result.output
@@ -131,3 +140,60 @@ def testDoctor_withOptions_passesThemToTheChecks(
     assert context.targets == ("https://example.com", "https://ostorlab.co")
     assert context.api_url == "https://api.example.com/apis/graphql"
     assert context.scanner_url == "https://scanner.example.com/graphql"
+
+
+def testDoctor_whenAScannerWasStartedOnThisMachine_checksItWithItsSavedKey(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        _LOAD,
+        return_value=saved_credentials.SavedCredentials(
+            scanner_id="scanner-1",
+            api_key="saved-key",
+            api_url="https://api.example.com/apis/graphql",
+        ),
+    )
+    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+
+    context = run_mock.call_args.args[0]
+    assert result.exit_code == 0
+    assert "Scanner scanner-1" in result.output
+    assert context.scanner_id == "scanner-1"
+    assert context.api_key == "saved-key"
+    assert context.api_url == "https://api.example.com/apis/graphql"
+
+
+def testDoctor_whenAnotherScannerIdIsGiven_doesNotUseTheSavedKey(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        _LOAD,
+        return_value=saved_credentials.SavedCredentials(
+            scanner_id="scanner-1", api_key="saved-key"
+        ),
+    )
+    mocker.patch(
+        "ostorlab.cli.doctor.doctor.config_manager.ConfigurationManager"
+    ).return_value.api_key = None
+    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    runner.invoke(rootcli.rootcli, ["scanner", "doctor", "--scanner-id", "scanner-2"])
+
+    context = run_mock.call_args.args[0]
+    assert context.scanner_id == "scanner-2"
+    assert context.api_key is None
+
+
+def testDoctor_whenNoScannerOnThisMachine_saysOnlyTheMachineIsChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+
+    assert "only the machine is checked" in result.output

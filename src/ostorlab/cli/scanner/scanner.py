@@ -40,6 +40,7 @@ from ostorlab.cli import console as cli_console
 from ostorlab.cli import input_validators
 from ostorlab.cli.rootcli import rootcli
 from ostorlab.runtimes import definitions
+from ostorlab.scanner import saved_credentials
 from ostorlab.scanner import scan_handler
 from ostorlab.utils import ip
 from ostorlab.utils import scanner_state_reporter
@@ -190,8 +191,8 @@ def _start_periodic_persist_state(
         time.sleep(WAIT_CAPTURE_INTERVAL)
 
 
-@rootcli.command()
-@click.option("--scanner-id", help="The scanner identifier.", required=True)
+@rootcli.group(invoke_without_command=True)
+@click.option("--scanner-id", help="The scanner identifier.", required=False)
 @click.option("--daemon/--no-daemon", help="Run in daemon mode.", default=True)
 @click.option(
     "--persist-logs",
@@ -247,7 +248,7 @@ def _start_periodic_persist_state(
 def scanner(
     ctx: click.core.Context,
     daemon: bool,
-    scanner_id: str,
+    scanner_id: str | None,
     persist_logs: bool,
     log_file: str,
     log_level: str,
@@ -259,12 +260,25 @@ def scanner(
 ) -> None:
     """Oxo scanner enables running custom instances of scanners.
     Scanner polls the API to receive start scan messages.\n
+    Run `oxo scanner doctor` to check the machine of a scanner.
     """
+    if ctx.invoked_subcommand is not None:
+        return
+    if scanner_id is None:
+        raise click.UsageError("Missing option '--scanner-id'.")
     if sys.platform != "linux" and sys.platform != "darwin":
         console.error("oxo scanner sub-command is only supported on Unix systems.")
         raise click.exceptions.Exit(2)
 
     api_key = config_manager.ConfigurationManager().api_key or ctx.obj.get("api_key")
+    saved_credentials.save(
+        saved_credentials.SavedCredentials(
+            scanner_id=scanner_id,
+            api_key=api_key,
+            api_url=api_url,
+            scanner_url=scanner_url,
+        )
+    )
     gcp_logging_credential = ctx.obj.get("gcp_logging_credential")
     if gcp_logging_credential is None and api_key is not None:
         gcp_logging_credential = _fetch_scan_logging_credential(
