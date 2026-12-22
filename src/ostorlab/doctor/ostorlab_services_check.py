@@ -127,10 +127,12 @@ def _platform_services(context: check.Context) -> list[Service] | None:
         return None
     # The endpoints this scanner is configured with may differ from the platform defaults.
     configured = {service.address for service in services}
-    for service in _built_in_services(context):
-        if service.address not in configured:
-            services.insert(0, service)
-    return services
+    missing = [
+        service
+        for service in _built_in_services(context)
+        if service.address not in configured
+    ]
+    return missing + services
 
 
 def _probe(service: Service) -> network.ProbeResult:
