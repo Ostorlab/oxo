@@ -15,6 +15,7 @@ from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import account_check
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 try:
     from google.api_core import exceptions as google_api_exceptions
@@ -161,15 +162,21 @@ def _write_failed(error: Exception) -> check.CheckResult:
         (google_auth_exceptions.GoogleAuthError, google_api_exceptions.ClientError),
     )
     if isinstance(error, ValueError) is True:
+        reason = "the logging credential is not a valid service account key"
         fix = "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner identifier."
     elif credential_refused is True:
+        reason = "Google Cloud Logging refuses the logging credential"
         fix = "The logging credential of this scanner is refused: contact Ostorlab support with the scanner identifier."
+    elif isinstance(error, TimeoutError) is True:
+        reason = "the write times out"
+        fix = "Allow HTTPS to logging.googleapis.com and oauth2.googleapis.com from this machine."
     else:
+        reason = f"could not reach Google Cloud Logging: {network.describe(error)}"
         fix = "Allow HTTPS to logging.googleapis.com and oauth2.googleapis.com from this machine."
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
         summary="could not send logs to Ostorlab",
-        details=[_IMPACT, type(error).__name__],
+        details=[_IMPACT, reason],
         fix=fix,
     )

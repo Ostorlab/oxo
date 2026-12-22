@@ -1,6 +1,5 @@
 """Doctor check of the API key and the scanner it runs."""
 
-import json
 from typing import Any
 
 import httpx
@@ -12,6 +11,7 @@ from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.apis.runners import scanner_runner
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 NAME = "Account"
 # The API calls of the doctor fail fast: behind a firewall that drops traffic, the default would wait 80 seconds.
@@ -26,12 +26,9 @@ _KEY_FIX = (
 def _error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
     message = str(error)
-    # A body that is not JSON: its message names no cause. Other errors, e.g. a bad proxy scheme, keep theirs.
-    if isinstance(error, json.JSONDecodeError) is True or len(message) == 0:
-        return type(error).__name__
     if message.startswith("Response status code is ") is True:
         return message.partition(":")[0]
-    return message[:_MAX_DETAIL_LENGTH]
+    return network.describe(error)[:_MAX_DETAIL_LENGTH]
 
 
 def _unreadable(detail: str) -> check.CheckResult:
@@ -201,11 +198,18 @@ def _check_registration(
     )
 
 
+def _engine_error(error: Exception) -> str:
+    reason = network.describe(error)
+    if isinstance(error, (httpx.TransportError, OSError)) is True:
+        return f"could not connect to the scanning engine: {reason}"
+    return reason
+
+
 def _unreachable_scanning_engine(error: Exception) -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
         summary="could not confirm the scanner registration with the scanning engine",
-        details=[type(error).__name__],
+        details=[_engine_error(error)],
         fix="Check the Ostorlab services check, then run the doctor again.",
     )

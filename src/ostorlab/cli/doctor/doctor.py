@@ -129,6 +129,10 @@ def doctor(
     )
     results = doctor_runner.run_checks(context)
     if as_json is True:
-        click.echo(json.dumps([result.to_dict() for result in results], indent=2))
+        click.echo(
+            json.dumps(
+                [result.to_dict() for result in results], indent=2, ensure_ascii=False
+            )
+        )
     else:
         render(results)

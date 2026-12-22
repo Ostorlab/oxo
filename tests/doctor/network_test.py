@@ -1,5 +1,6 @@
 """Unit tests for the doctor network probes."""
 
+import json
 import socket
 import ssl
 from unittest import mock
@@ -210,5 +211,41 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
 )
 def testPlainError_always_givesPlainWords(error: str, plain: str) -> None:
     result = network.plain_error(error)
+
+    assert result == plain
+
+
+@pytest.mark.parametrize(
+    "error,plain",
+    [
+        (
+            json.JSONDecodeError("Expecting value", "<html>", 0),
+            "the answer is not valid JSON",
+        ),
+        (
+            httpx.ConnectError("[Errno 111] Connection refused"),
+            "the connection is refused",
+        ),
+        (httpx.ConnectTimeout("timed out"), "the connection times out"),
+        (httpx.ReadTimeout("timed out"), "the connection times out"),
+        (
+            requests_exceptions.ConnectionError(
+                "HTTPConnectionPool(host='x', port=80): Max retries exceeded with url: / (Caused by "
+                "NewConnectionError('<urllib3.connection.HTTPConnection object>: Failed to establish a new "
+                "connection: [Errno 113] No route to host'))"
+            ),
+            "no route to the host",
+        ),
+        (
+            ConnectionRefusedError(111, "Connection refused"),
+            "the connection is refused",
+        ),
+        (httpx.ConnectError(""), "could not connect"),
+        (ValueError("Unknown scheme for proxy URL"), "Unknown scheme for proxy URL"),
+        (KeyError(), "KeyError"),
+    ],
+)
+def testDescribe_always_givesPlainWords(error: BaseException, plain: str) -> None:
+    result = network.describe(error)
 
     assert result == plain

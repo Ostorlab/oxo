@@ -295,11 +295,14 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     if len(ip_not_allowed) > 0:
         fixes.append(IP_ALLOWLIST_FIX)
     shared = "" if shared_reason is None else f": {shared_reason}"
+    blocked_summary = _services(len(ostorlab_blocked), "Ostorlab ")
+    if len(third_party_blocked) > 0:
+        blocked_summary += f" and {_services(len(third_party_blocked), 'third-party ')}"
     if len(ostorlab_blocked) > 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
-            summary=f"{_services(len(ostorlab_blocked), 'Ostorlab ')} not reachable{shared}",
+            summary=f"{blocked_summary} not reachable{shared}",
             details=details,
             fix=" ".join(fixes),
         )
