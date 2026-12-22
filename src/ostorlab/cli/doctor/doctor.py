@@ -8,6 +8,7 @@ from rich import text as rich_text
 
 from ostorlab import configuration_manager as config_manager
 from ostorlab.cli import console as cli_console
+from ostorlab.cli import input_validators
 from ostorlab.cli.rootcli import rootcli
 from ostorlab.doctor import check
 from ostorlab.doctor import doctor as doctor_runner
@@ -37,7 +38,9 @@ def render(results: Sequence[check.CheckResult]) -> None:
 
     issues = [result for result in results if result.status != check.Status.OK]
     console.print(rich_text.Text(""))
-    if len(issues) == 0:
+    if len(results) == 0:
+        console.print(rich_text.Text("• No checks ran.", style="bold yellow"))
+    elif len(issues) == 0:
         console.print(rich_text.Text("• No issues found!", style="bold green"))
     else:
         console.print(
@@ -62,6 +65,18 @@ def render(results: Sequence[check.CheckResult]) -> None:
     help="A URL the scans will reach, tested from this machine and from a container. Can be repeated.",
 )
 @click.option(
+    "--api-url",
+    help="Ostorlab API GraphQL endpoint, when the scanner uses a custom one.",
+    required=False,
+    callback=input_validators.validate_endpoint_url,
+)
+@click.option(
+    "--scanner-url",
+    help="Ostorlab scanner GraphQL endpoint, when the scanner uses a custom one.",
+    required=False,
+    callback=input_validators.validate_endpoint_url,
+)
+@click.option(
     "--json",
     "as_json",
     is_flag=True,
@@ -73,6 +88,8 @@ def doctor(
     ctx: click.core.Context,
     scanner_id: str | None,
     targets: tuple[str, ...],
+    api_url: str | None,
+    scanner_url: str | None,
     as_json: bool,
 ) -> None:
     """Check that this machine can run scans, and show how to fix what is missing.
@@ -83,6 +100,8 @@ def doctor(
         api_key=config_manager.ConfigurationManager().api_key
         or (ctx.obj or {}).get("api_key"),
         scanner_id=scanner_id,
+        api_url=api_url,
+        scanner_url=scanner_url,
         targets=targets,
     )
     results = doctor_runner.run_checks(context)
