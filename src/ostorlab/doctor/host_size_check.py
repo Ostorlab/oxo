@@ -1,5 +1,7 @@
 """Doctor check of the CPUs and memory available to run the agents of a scan."""
 
+import psutil
+
 from ostorlab.doctor import check
 
 NAME = "Host size"
@@ -17,17 +19,15 @@ _FIX = (
 def check_host_size(context: check.Context) -> check.CheckResult:
     """Warn when the machine is smaller than recommended. Never blocks scans."""
     try:
-        import psutil
-    except ImportError:
+        cpus = psutil.cpu_count() or 0
+        memory = psutil.virtual_memory().total
+    except (psutil.Error, OSError, NotImplementedError) as e:
         return check.CheckResult(
             name=NAME,
             status=check.Status.WARNING,
             summary="could not read the CPUs and memory",
-            fix='Install the scanner dependencies: pip install "ostorlab[scanner]"',
+            details=[str(e)],
         )
-
-    cpus = psutil.cpu_count() or 0
-    memory = psutil.virtual_memory().total
     memory_gib = round(memory / GIB)
     summary = f"{cpus} CPUs, {memory_gib} GB of memory"
     details = []
