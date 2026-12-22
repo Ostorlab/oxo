@@ -1,5 +1,8 @@
 """Unit tests for the checks run before each scan."""
 
+import logging
+
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.cli import agent_fetcher
@@ -111,3 +114,22 @@ def testScanTargets_withAnApiSchemaScan_returnsItsEndpoint() -> None:
     targets = pre_scan_check._scan_targets(request)
 
     assert targets == ["https://api.example.com/graphql"]
+
+
+def testRun_whenAProblemHasNoFix_logsItWithoutAFixClause(
+    mocker: plugin.MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    mocker.patch(f"{_MODULE}.check_agents", side_effect=RuntimeError("boom"))
+    ok = check.CheckResult(name="x", status=check.Status.OK, summary="ok")
+    mocker.patch(f"{_MODULE}.disk_check.check_disk", return_value=ok)
+    mocker.patch(
+        f"{_MODULE}.container_network_check.check_container_network", return_value=ok
+    )
+    mocker.patch(f"{_MODULE}.check_leftovers", return_value=ok)
+    mocker.patch(f"{_MODULE}._scan_targets", return_value=[])
+
+    with caplog.at_level(logging.WARNING):
+        pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
+
+    assert "Scan 7: Pre-scan check: could not run." in caplog.text
+    assert "Fix:" not in caplog.text
