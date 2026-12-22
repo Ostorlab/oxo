@@ -162,6 +162,10 @@ def _check_http(url: str, is_platform: bool, proxy: str | None = None) -> Check:
     if status_code >= 500:
         check["ok"] = False
         check["error"] = f"Server error {status_code}."
+    # A plain http request goes through the proxy unchanged, so its own 407 comes back as the status.
+    elif status_code == httpx.codes.PROXY_AUTHENTICATION_REQUIRED:
+        check["ok"] = False
+        check["error"] = f"Proxy authentication required {status_code}."
     return check
 
 

@@ -157,6 +157,22 @@ def testRunReachability_whenPlatformAnswersServerError_isNotSuccessful(
     assert reachability_task.is_successful(result) is False
 
 
+def testRunReachability_whenProxyAnswersProxyAuthenticationRequired_isNotSuccessful(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker, status_code=407)
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"scanning_engine_api": "http://scanner.example.com"},
+        targets=[],
+    )
+
+    http_check = result["platform"][0]["checks"][2]
+    assert http_check["status_code"] == 407
+    assert http_check["ok"] is False
+    assert reachability_task.is_successful(result) is False
+
+
 def testCheckTarget_whenUrlIsInvalidForHttpx_reportsAFailedHttpCheck(
     mocker: plugin.MockerFixture,
 ) -> None:
