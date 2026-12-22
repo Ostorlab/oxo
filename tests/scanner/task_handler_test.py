@@ -458,6 +458,50 @@ def testProcessPendingTasks_whenTasksHaveCreatedTime_runsOldestCreatedFirst(
     ]
 
 
+def testProcessPendingTasks_whenCreatedTimeIsNotAString_runsEveryTaskWithoutRaising(
+    mocker: plugin.MockerFixture,
+) -> None:
+    run_command = mocker.patch.object(
+        command_task,
+        "run_command",
+        return_value={"exit_code": 0, "timed_out": False},
+    )
+    runner = _runner(
+        mocker,
+        tasks=[
+            {
+                "id": "9",
+                "kind": "COMMAND",
+                "createdTime": "2026-12-01T10:00:00+00:00",
+                "payload": json.dumps({"command": "dated"}),
+            },
+            {
+                "id": "7",
+                "kind": "COMMAND",
+                "createdTime": {"at": "2026-12-01"},
+                "payload": json.dumps({"command": "object"}),
+            },
+            {
+                "id": "5",
+                "kind": "COMMAND",
+                "createdTime": 1764583200,
+                "payload": json.dumps({"command": "number"}),
+            },
+        ],
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    assert [call.kwargs["command"] for call in run_command.call_args_list] == [
+        "number",
+        "object",
+        "dated",
+    ]
+
+
 def _reachability_task(task_id: str, targets: Any) -> dict[str, Any]:
     return {
         "id": task_id,

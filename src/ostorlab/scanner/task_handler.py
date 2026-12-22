@@ -57,7 +57,11 @@ def _is_transient_server_error(exception: BaseException) -> bool:
 
 def _creation_order(task: dict[str, Any]) -> tuple[str, int]:
     task_id = str(task.get("id"))
-    return task.get("createdTime") or "", int(task_id) if task_id.isdigit() else 0
+    created_time = task.get("createdTime")
+    return (
+        created_time if isinstance(created_time, str) else "",
+        int(task_id) if task_id.isdigit() else 0,
+    )
 
 
 def _replace_nul(value: Any) -> Any:
