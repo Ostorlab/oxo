@@ -406,3 +406,19 @@ def testHostRoutes_withACompanyVxlanInterface_keepsItsRoute(
     result = container_network_check._host_routes()
 
     assert result == [ipaddress.IPv4Network("10.10.0.0/16")]
+
+
+def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    routes = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\n"
+        "wlan0\t0000A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\n"
+    )
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+    mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
+
+    result = container_network_check._host_routes()
+
+    assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
