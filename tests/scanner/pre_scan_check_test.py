@@ -177,8 +177,10 @@ def testRun_withAProblemAndAFix_logsOneLineWithTheFailedItemsAndTheFix(
         pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
 
     assert caplog.messages == [
-        "Scan 7: Container network: some addresses may not be reachable by the scans "
-        "(Target http://10.0.0.1/: not reachable). Fix: Open access from this machine to 10.0.0.1:80."
+        (
+            "Scan 7: Container network: some addresses may not be reachable by the scans "
+            "(Target http://10.0.0.1/: not reachable). Fix: Open access from this machine to 10.0.0.1:80."
+        )
     ]
 
 
