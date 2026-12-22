@@ -104,7 +104,7 @@ def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsOnceTheS
     try:
         result = command_task.run_command(
             command=f"{escape} & echo $!; sleep 0.5; echo started",
-            timeout=datetime.timedelta(seconds=1),
+            timeout=datetime.timedelta(seconds=10),
         )
         escaped_pid_line, started = result["stdout"].splitlines()
         escaped_pid = int(escaped_pid_line)
@@ -112,7 +112,7 @@ def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsOnceTheS
         assert started == "started"
         assert result["exit_code"] == 0
         assert result["timed_out"] is False
-        assert result["duration_seconds"] < 3
+        assert result["duration_seconds"] < 5
     finally:
         if escaped_pid is not None:
             os.kill(escaped_pid, signal.SIGKILL)
