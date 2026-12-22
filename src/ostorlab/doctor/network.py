@@ -1,5 +1,6 @@
 """Reach a URL from this machine or from inside a container, to tell apart network problems."""
 
+import contextlib
 import dataclasses
 import ssl
 import urllib.parse
@@ -7,6 +8,8 @@ import urllib.parse
 import docker
 import httpx
 from docker import errors
+
+from ostorlab import exceptions
 
 PROBE_TIMEOUT_SECONDS = 10
 # Small public image with curl, used to test the network as the scan agents see it.
@@ -68,6 +71,9 @@ def probe_from_host(url: str) -> ProbeResult:
         httpx.get(url, timeout=PROBE_TIMEOUT_SECONDS, follow_redirects=False)
     except httpx.TimeoutException:
         return ProbeResult(url=url, reachable=False, error="the connection times out")
+    except (httpx.InvalidURL, ValueError) as e:
+        # An invalid URL, or a proxy set in the environment with a scheme httpx refuses, e.g. HTTPS_PROXY=ftp://proxy:3128.
+        return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
     except httpx.HTTPError as e:
         if _is_certificate_error(e) is True:
             return ProbeResult(
@@ -80,7 +86,7 @@ def probe_from_host(url: str) -> ProbeResult:
     return ProbeResult(url=url, reachable=True)
 
 
-class ContainerProbeError(Exception):
+class ContainerProbeError(exceptions.OstorlabError):
     """The test container could not run."""
 
 
@@ -100,17 +106,25 @@ def probe_from_container(
         timeout=PROBE_TIMEOUT_SECONDS, max_time=PROBE_TIMEOUT_SECONDS * 2
     )
     try:
-        output = docker.from_env().containers.run(
-            PROBE_IMAGE,
-            entrypoint=["sh", "-c", script, "sh", *urls],
-            remove=True,
-            network=network,
-        )
+        with contextlib.closing(docker.from_env()) as client:
+            container = client.containers.run(
+                PROBE_IMAGE,
+                entrypoint=["sh", "-c", script, "sh", *urls],
+                network=network,
+                detach=True,
+            )
+            try:
+                container.wait()
+                output = container.logs(stdout=True, stderr=True).decode(
+                    errors="replace"
+                )
+            finally:
+                container.remove(force=True)
     except errors.DockerException as e:
         raise ContainerProbeError(str(e)) from e
 
     results = {}
-    for line in output.decode(errors="replace").splitlines():
+    for line in output.splitlines():
         code, _, url = line.partition(" ")
         if url not in urls or code.isdigit() is False:
             continue
@@ -123,4 +137,9 @@ def probe_from_container(
                 reachable=False,
                 error=_CURL_ERRORS.get(exit_code, f"curl exits with code {exit_code}"),
             )
+    missing = [url for url in urls if url not in results]
+    if len(missing) > 0:
+        raise ContainerProbeError(
+            f"the test container gave no result for {', '.join(missing)}: {output.strip()}"
+        )
     return results

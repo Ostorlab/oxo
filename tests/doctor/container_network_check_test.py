@@ -90,6 +90,38 @@ def testCheckContainerNetwork_whenTargetUnreachableEverywhere_returnsWarning(
     assert "intranet.example.com:443" in result.fix
 
 
+def testCheckContainerNetwork_whenAnEndpointIsUnreachableEverywhere_doesNotCountIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    registry = "https://registry-1.docker.io/v2/"
+    _mock_probes(mocker, container_blocked={registry}, host_blocked={registry})
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.OK
+    assert result.summary == "3 of 4 addresses reachable from containers"
+    assert (
+        "✗ Docker Hub registry: not reachable from this machine "
+        "(the connection times out) nor from a container (the connection times out)"
+        in result.details
+    )
+
+
+def testCheckContainerNetwork_whenOnlyADockerNetworkOverlaps_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+    mocker.patch(
+        f"{_MODULE}._overlaps",
+        return_value=["Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24"],
+    )
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None and "default-address-pools" in result.fix
+
+
 def testCheckContainerNetwork_whenTestContainerCannotRun_returnsWarning(
     mocker: plugin.MockerFixture,
 ) -> None:
