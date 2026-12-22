@@ -6,6 +6,7 @@ import logging
 import pytest
 
 from ostorlab.doctor import check
+from ostorlab.doctor import docker_check
 from ostorlab.doctor import doctor
 
 
@@ -71,3 +72,9 @@ def testRunChecks_whenACheckCrashes_logsTheTracebackOnlyAtDebugLevel(
 
     assert [record.levelno for record in caplog.records] == [logging.DEBUG]
     assert caplog.records[0].exc_info is not None
+
+
+def testDefaultChecks_always_includesTheDockerCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert docker_check.check_docker in checks
