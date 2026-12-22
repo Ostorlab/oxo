@@ -2,6 +2,7 @@
 
 import collections
 
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.doctor import check
@@ -25,6 +26,7 @@ def testCheckHostSize_whenLargeEnough_returnsOk(mocker: plugin.MockerFixture) ->
 
     assert result.status == check.Status.OK
     assert result.summary == "16 CPUs, 64 GB of memory"
+    assert result.fix is None
 
 
 def testCheckHostSize_whenSmall_returnsWarningNeverError(
@@ -39,6 +41,26 @@ def testCheckHostSize_whenSmall_returnsWarningNeverError(
         "4 CPUs, 8 recommended.",
         "16 GB of memory, 32 GB recommended.",
     ]
+    assert result.fix is not None
+    assert "at least 8 CPUs and 32 GB of memory" in result.fix
+
+
+@pytest.mark.parametrize(
+    "cpus, memory_gib, detail",
+    [
+        (8, 16, "16 GB of memory, 32 GB recommended."),
+        (4, 64, "4 CPUs, 8 recommended."),
+    ],
+)
+def testCheckHostSize_whenOnlyOneIsTooSmall_reportsOnlyThatOne(
+    mocker: plugin.MockerFixture, cpus: int, memory_gib: int, detail: str
+) -> None:
+    _mock_host(mocker, cpus=cpus, memory_gib=memory_gib)
+
+    result = host_size_check.check_host_size(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.details == [detail]
 
 
 def testCheckHostSize_whenA32GbMachineReportsSlightlyLess_returnsOk(
