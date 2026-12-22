@@ -9,6 +9,7 @@ import ipaddress
 import logging
 from typing import Any
 from typing import Optional
+from typing import Protocol
 from typing import cast
 
 import docker
@@ -35,11 +36,17 @@ from ostorlab.assets import ios_testflight
 from ostorlab.assets import ipv4
 from ostorlab.assets import ipv6
 from ostorlab.assets import link as link_asset
+from ostorlab.assets import linux_alpine
+from ostorlab.assets import linux_deb
+from ostorlab.assets import linux_elf
+from ostorlab.assets import linux_rpm
 from ostorlab.assets import multi_asset as multi_asset_asset
 from ostorlab.assets import repository as repository_asset
 from ostorlab.assets import repository_archive as repository_archive_asset
 from ostorlab.assets import risk as risk_asset
 from ostorlab.assets import ticket as ticket_asset
+from ostorlab.assets import windows_msi
+from ostorlab.assets import windows_pe
 from ostorlab.cli import agent_fetcher
 from ostorlab.cli import install_agent
 from ostorlab.runtimes import definitions
@@ -53,6 +60,39 @@ logger = logging.getLogger(__name__)
 # Container label holding the Reporting Engine id of the scan, next to `ostorlab.scan_id`
 # which holds the Scanning Engine id set by the runtime.
 REFERENCE_SCAN_ID_LABEL = "ostorlab.reference_scan_id"
+
+
+class _FileAssetFactory(Protocol):
+    """Constructor shared by file-backed asset classes."""
+
+    def __call__(
+        self,
+        *,
+        content: bytes | None,
+        path: str | None,
+        content_url: str | None,
+    ) -> asset.Asset:
+        """Builds a file-backed asset from its content, path and source url."""
+
+
+_FILE_ASSET_CLASSES: dict[str, _FileAssetFactory] = {
+    "AndroidAabAssetType": android_aab.AndroidAab,
+    "AndroidApkAssetType": android_apk.AndroidApk,
+    "LinuxElfAssetType": linux_elf.LinuxElf,
+    "LinuxDebAssetType": linux_deb.LinuxDeb,
+    "LinuxRpmAssetType": linux_rpm.LinuxRpm,
+    "LinuxAlpineAssetType": linux_alpine.LinuxAlpine,
+    "WindowsPeAssetType": windows_pe.WindowsPe,
+    "WindowsMsiAssetType": windows_msi.WindowsMsi,
+    "IosIpaAssetType": ios_ipa.IOSIpa,
+    "FileAssetType": file.File,
+    "HarmonyOsApkAssetType": harmonyos_apk.HarmonyOSApk,
+    "HarmonyOsAabAssetType": harmonyos_aab.HarmonyOSAab,
+    "HarmonyOsHapAssetType": harmonyos_hap.HarmonyOSHap,
+    "HarmonyOsAppAssetType": harmonyos_app.HarmonyOSApp,
+    "HarmonyOsRpkAssetType": harmonyos_rpk.HarmonyOSRpk,
+    "RepositoryArchiveAssetType": repository_archive_asset.RepositoryArchive,
+}
 
 # Fields of the multi asset payload holding nested assets, each resolved through
 # `_extract_assets` by its own `__typename`. `apiSchemas` is deliberately absent: it
@@ -308,6 +348,16 @@ def _extract_assets(asset_data: Optional[dict[str, Any]]) -> list[asset.Asset]:
         except binascii.Error:
             kwargs["content"] = kwargs["content"].encode()
 
+    file_asset_class = _FILE_ASSET_CLASSES.get(str(typename))
+    if file_asset_class is not None:
+        return [
+            file_asset_class(
+                content=kwargs.get("content"),
+                path=kwargs.get("path"),
+                content_url=kwargs.get("contentUrl"),
+            )
+        ]
+
     if typename in ("Ipv4AssetType", "Ipv6AssetType", "IpAssetType"):
         return [_prepare_ip_asset(ip_asset_value=kwargs)]
     elif typename == "NetworkAssetType":
@@ -350,30 +400,6 @@ def _extract_assets(asset_data: Optional[dict[str, Any]]) -> list[asset.Asset]:
         return [android_store.AndroidStore(package_name=kwargs.get("packageName", ""))]
     elif typename == "IosBundleIdAssetType":
         return [ios_store.IOSStore(bundle_id=kwargs.get("bundleId", ""))]
-    elif typename == "AndroidAabAssetType":
-        return [
-            android_aab.AndroidAab(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
-    elif typename == "AndroidApkAssetType":
-        return [
-            android_apk.AndroidApk(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
-    elif typename == "IosIpaAssetType":
-        return [
-            ios_ipa.IOSIpa(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
     elif typename == "IosTestflightAssetType":
         application_url = kwargs.get("applicationUrl", "") or ""
         app_name = kwargs.get("appName", "") or ""
@@ -385,57 +411,9 @@ def _extract_assets(asset_data: Optional[dict[str, Any]]) -> list[asset.Asset]:
                 app_name=app_name if app_name.strip() != "" else None,
             )
         ]
-    elif typename == "FileAssetType":
-        return [
-            file.File(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
     elif typename == "HarmonyOsBundleNameAssetType":
         return [
             harmonyos_store.HarmonyOSStore(bundle_name=kwargs.get("bundleName") or "")
-        ]
-    elif typename == "HarmonyOsApkAssetType":
-        return [
-            harmonyos_apk.HarmonyOSApk(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
-    elif typename == "HarmonyOsAabAssetType":
-        return [
-            harmonyos_aab.HarmonyOSAab(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
-    elif typename == "HarmonyOsHapAssetType":
-        return [
-            harmonyos_hap.HarmonyOSHap(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
-    elif typename == "HarmonyOsAppAssetType":
-        return [
-            harmonyos_app.HarmonyOSApp(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
-        ]
-    elif typename == "HarmonyOsRpkAssetType":
-        return [
-            harmonyos_rpk.HarmonyOSRpk(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
-            )
         ]
     elif typename == "DomainNameAssetType":
         return [domain_name.DomainName(name=kwargs.get("name", ""))]
@@ -457,14 +435,6 @@ def _extract_assets(asset_data: Optional[dict[str, Any]]) -> list[asset.Asset]:
                 repository_url=kwargs.get("repositoryUrl", ""),
                 commit_hash=kwargs.get("commitHash", ""),
                 provider=kwargs.get("provider", ""),
-            )
-        ]
-    elif typename == "RepositoryArchiveAssetType":
-        return [
-            repository_archive_asset.RepositoryArchive(
-                content=kwargs.get("content"),
-                path=kwargs.get("path"),
-                content_url=kwargs.get("contentUrl"),
             )
         ]
     elif typename == "TicketAssetType":
