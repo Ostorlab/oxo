@@ -18,6 +18,7 @@ from ostorlab.apis.runners import runner as api_runner
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import input_validators
 from ostorlab.cli.scanner import scanner as scanner_cli
+from ostorlab.doctor import account_check
 from ostorlab.doctor import check
 from ostorlab.doctor import doctor as doctor_runner
 from ostorlab.scanner import saved_credentials
@@ -86,7 +87,9 @@ def save_run(
         return "no API key"
     try:
         response = authenticated_runner.AuthenticatedAPIRunner(
-            api_key=context.api_key, endpoint=context.api_url
+            api_key=context.api_key,
+            endpoint=context.api_url,
+            timeout=account_check.API_TIMEOUT_SECONDS,
         ).execute(
             add_scanner_doctor_run.AddScannerDoctorRunAPIRequest(
                 scanner_id=context.scanner_id,

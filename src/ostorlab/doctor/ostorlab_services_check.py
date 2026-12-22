@@ -17,6 +17,7 @@ from ostorlab.apis import scanner_doctor_hosts
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.apis.runners import scanner_runner
+from ostorlab.doctor import account_check
 from ostorlab.doctor import check
 from ostorlab.doctor import network
 
@@ -87,7 +88,9 @@ def _platform_services(context: check.Context) -> list[Service] | None:
     ):
         return None
     runner = authenticated_runner.AuthenticatedAPIRunner(
-        api_key=context.api_key, endpoint=context.api_url
+        api_key=context.api_key,
+        endpoint=context.api_url,
+        timeout=account_check.API_TIMEOUT_SECONDS,
     )
     try:
         try:

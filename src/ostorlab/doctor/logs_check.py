@@ -1,17 +1,19 @@
 """Doctor check that the scanner can send its logs to Ostorlab, so support can see what went wrong in a scan."""
 
-import concurrent.futures
 import json
 import socket
+import threading
 from collections.abc import Callable
 from typing import Any
 from typing import cast
 
 import httpx
 
+from ostorlab import configuration_manager
 from ostorlab.apis import scanner_config
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
+from ostorlab.doctor import account_check
 from ostorlab.doctor import check
 
 try:
@@ -33,7 +35,9 @@ _IMPACT = "Ostorlab cannot see the logs of this scanner to help when a scan fail
 
 def _logging_credential(context: check.Context) -> str | None:
     response = authenticated_runner.AuthenticatedAPIRunner(
-        api_key=context.api_key, endpoint=context.api_url
+        api_key=context.api_key,
+        endpoint=context.api_url,
+        timeout=account_check.API_TIMEOUT_SECONDS,
     ).execute(
         scanner_config.ScannerConfigAPIRequest(scanner_id=str(context.scanner_id))
     )
@@ -72,19 +76,18 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
             status=check.Status.WARNING,
             summary="Google Cloud Logging is not installed",
             details=[_IMPACT],
-            fix='pip install -U "ostorlab[scanner]", then restart the scanner.',
+            fix='pip install -U "ostorlab[google-cloud-logging]", then restart the scanner.',
         )
+    if (
+        context.api_key is None
+        and configuration_manager.ConfigurationManager().authorization_token is None
+    ):
+        return _no_credential_read()
     try:
         credential = _logging_credential(context)
     # The Account check reports why the scanner configuration cannot be read.
     except (api_runner.Error, httpx.HTTPError, ValueError):
-        return check.CheckResult(
-            name=NAME,
-            status=check.Status.WARNING,
-            summary="could not read the logging credential of the scanner",
-            details=[_IMPACT],
-            fix="Fix the Account check first.",
-        )
+        return _no_credential_read()
     if credential is None:
         return check.CheckResult(
             name=NAME,
@@ -94,27 +97,47 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
             fix="Contact Ostorlab support with the scanner identifier.",
         )
 
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        executor.submit(_write_test_entry, credential, context.scanner_id).result(
-            timeout=WRITE_TIMEOUT_SECONDS
-        )
-    except concurrent.futures.TimeoutError:
+    errors: list[Exception] = []
+
+    def write() -> None:
+        try:
+            _write_test_entry(credential, str(context.scanner_id))
+        # Raised again below, out of the thread.
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    # A daemon thread: a write that hangs on a blocked network must not keep the doctor from exiting.
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    writer.join(timeout=WRITE_TIMEOUT_SECONDS)
+    if writer.is_alive() is True:
         return _write_failed("TimeoutError")
-    except (
-        ValueError,
-        google_auth_exceptions.GoogleAuthError,
-        google_api_exceptions.GoogleAPIError,
-        OSError,
-    ) as e:
-        return _write_failed(type(e).__name__)
-    finally:
-        # A blocked network can keep the write hanging: do not wait for it.
-        executor.shutdown(wait=False)
+    if len(errors) > 0:
+        if isinstance(
+            errors[0],
+            (
+                ValueError,
+                google_auth_exceptions.GoogleAuthError,
+                google_api_exceptions.GoogleAPIError,
+                OSError,
+            ),
+        ):
+            return _write_failed(type(errors[0]).__name__)
+        raise errors[0]
     return check.CheckResult(
         name=NAME,
         status=check.Status.OK,
         summary="test entry sent to Ostorlab",
+    )
+
+
+def _no_credential_read() -> check.CheckResult:
+    return check.CheckResult(
+        name=NAME,
+        status=check.Status.WARNING,
+        summary="could not read the logging credential of the scanner",
+        details=[_IMPACT],
+        fix="Fix the Account check first.",
     )
 
 

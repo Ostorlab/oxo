@@ -31,10 +31,13 @@ def _scanner_running(scanner_id: str) -> bool:
         return False
     for process in psutil.process_iter(["cmdline"]):
         cmdline = process.info.get("cmdline") or []
-        # `oxo scanner doctor --scanner-id <id>` carries the id too, it is not the scanner.
-        if "doctor" in cmdline:
+        if "scanner" not in cmdline:
             continue
-        if "scanner" in cmdline and _has_scanner_id(cmdline, scanner_id) is True:
+        # `oxo scanner doctor --scanner-id <id>` carries the id too, it is not the scanner.
+        scanner_index = cmdline.index("scanner")
+        if cmdline[scanner_index + 1 : scanner_index + 2] == ["doctor"]:
+            continue
+        if _has_scanner_id(cmdline, scanner_id) is True:
             return True
     return False
 

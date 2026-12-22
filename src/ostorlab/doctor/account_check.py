@@ -105,7 +105,9 @@ def _check_registration(
     """Check that the scanning engine accepts the scanner key and knows it as this scanner."""
     try:
         response = scanner_runner.ScannerAPIRunner(
-            api_key=scanner_key, endpoint=context.scanner_url
+            api_key=scanner_key,
+            endpoint=context.scanner_url,
+            timeout=API_TIMEOUT_SECONDS,
         ).execute(current_scanner.CurrentScannerAPIRequest())
     except api_runner.ResponseError as e:
         if e.status_code in (401, 403):

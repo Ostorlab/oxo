@@ -3,8 +3,10 @@
 import json
 import time
 from typing import Any
+from unittest import mock
 
 import httpx
+import pytest
 from google.auth import exceptions as google_auth_exceptions
 from pytest_mock import plugin
 
@@ -16,16 +18,26 @@ CONTEXT = check.Context(api_key="key", scanner_id="scanner-uuid")
 _CREDENTIAL = json.dumps({"type": "service_account", "private_key": "secret"})
 
 
-def _mock_credential(mocker: plugin.MockerFixture, credential: Any) -> None:
+def _mock_credential(mocker: plugin.MockerFixture, credential: Any) -> mock.MagicMock:
     runner = mocker.patch(_RUNNER)
     if isinstance(credential, Exception):
         runner.return_value.execute.side_effect = credential
-        return
+        return runner
     runner.return_value.execute.return_value = {
         "data": {
             "scanners": {"scanners": [{"config": {"loggingCredential": credential}}]}
         }
     }
+    return runner
+
+
+def _mock_gcp(mocker: plugin.MockerFixture) -> tuple[mock.MagicMock, mock.MagicMock]:
+    """The Google service account and Cloud Logging client, the boundary of the check."""
+    from_info = mocker.patch(
+        "ostorlab.doctor.logs_check.service_account.Credentials.from_service_account_info"
+    )
+    client = mocker.patch("ostorlab.doctor.logs_check.gcp_logging.Client")
+    return from_info, client
 
 
 def testCheckLogs_withoutScannerId_doesNotApply() -> None:
@@ -34,26 +46,31 @@ def testCheckLogs_withoutScannerId_doesNotApply() -> None:
     assert result is None
 
 
-def testCheckLogs_whenTheEntryIsWritten_returnsOk(
+def testCheckLogs_whenTheEntryIsWritten_returnsOkAndWritesALabeledEntryOverHttp(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_credential(mocker, _CREDENTIAL)
-    write_mock = mocker.patch("ostorlab.doctor.logs_check._write_test_entry")
+    from_info, client = _mock_gcp(mocker)
 
     result = logs_check.check_logs(CONTEXT)
 
     assert result is not None
     assert result.status == check.Status.OK
-    write_mock.assert_called_once_with(_CREDENTIAL, "scanner-uuid")
+    from_info.assert_called_once_with(json.loads(_CREDENTIAL))
+    assert client.call_args.kwargs["credentials"] == from_info.return_value
+    assert client.call_args.kwargs["_use_grpc"] is False
+    client.return_value.logger.assert_called_once_with(logs_check.LOG_NAME)
+    log_call = client.return_value.logger.return_value.log_text.call_args
+    assert log_call.kwargs["labels"]["scanner_id"] == "scanner-uuid"
 
 
 def testCheckLogs_whenTheWriteIsRefused_returnsWarningWithoutLeakingTheCredential(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_credential(mocker, _CREDENTIAL)
-    mocker.patch(
-        "ostorlab.doctor.logs_check._write_test_entry",
-        side_effect=google_auth_exceptions.RefreshError("denied"),  # type: ignore[no-untyped-call]
+    _, client = _mock_gcp(mocker)
+    client.return_value.logger.return_value.log_text.side_effect = (
+        google_auth_exceptions.RefreshError("denied")  # type: ignore[no-untyped-call]
     )
 
     result = logs_check.check_logs(CONTEXT)
@@ -63,6 +80,35 @@ def testCheckLogs_whenTheWriteIsRefused_returnsWarningWithoutLeakingTheCredentia
     assert result.summary == "could not send logs to Ostorlab"
     assert "RefreshError" in result.details
     assert "secret" not in str(result.to_dict())
+
+
+def testCheckLogs_whenTheWriteFailsUnexpectedly_raisesIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_credential(mocker, _CREDENTIAL)
+    _, client = _mock_gcp(mocker)
+    client.return_value.logger.return_value.log_text.side_effect = RuntimeError("bug")
+
+    with pytest.raises(RuntimeError, match="bug"):
+        logs_check.check_logs(CONTEXT)
+
+
+def testCheckLogs_whenTheWriteHangs_returnsWarningWithoutWaitingForIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_credential(mocker, _CREDENTIAL)
+    _, client = _mock_gcp(mocker)
+    client.return_value.logger.return_value.log_text.side_effect = lambda *_, **__: (
+        time.sleep(5)
+    )
+    mocker.patch("ostorlab.doctor.logs_check.WRITE_TIMEOUT_SECONDS", 0.1)
+    start = time.monotonic()
+
+    result = logs_check.check_logs(CONTEXT)
+
+    assert result is not None
+    assert result.details[-1] == "TimeoutError"
+    assert time.monotonic() - start < 2
 
 
 def testCheckLogs_whenNoCredential_returnsWarning(
@@ -89,32 +135,38 @@ def testCheckLogs_whenTheConfigCannotBeRead_returnsWarning(
     assert result.fix == "Fix the Account check first."
 
 
-def testCheckLogs_whenTheWriteHangs_returnsWarning(
+def testCheckLogs_withoutAnyApiKey_doesNotCallTheApi(
     mocker: plugin.MockerFixture,
 ) -> None:
-    _mock_credential(mocker, _CREDENTIAL)
-    mocker.patch("ostorlab.doctor.logs_check.WRITE_TIMEOUT_SECONDS", 0.1)
+    runner = _mock_credential(mocker, _CREDENTIAL)
     mocker.patch(
-        "ostorlab.doctor.logs_check._write_test_entry",
-        side_effect=lambda *_: time.sleep(1),
-    )
+        "ostorlab.doctor.logs_check.configuration_manager.ConfigurationManager"
+    ).return_value.authorization_token = None
+
+    result = logs_check.check_logs(check.Context(scanner_id="scanner-uuid"))
+
+    assert result is not None
+    assert result.fix == "Fix the Account check first."
+    runner.assert_not_called()
+
+
+def testCheckLogs_always_readsTheCredentialWithAShortTimeout(
+    mocker: plugin.MockerFixture,
+) -> None:
+    runner = _mock_credential(mocker, None)
+
+    logs_check.check_logs(CONTEXT)
+
+    assert runner.call_args.kwargs["timeout"] == 15
+
+
+def testCheckLogs_whenGoogleCloudLoggingIsMissing_givesTheMatchingExtra(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch("ostorlab.doctor.logs_check._GCP_LOGGING_AVAILABLE", False)
 
     result = logs_check.check_logs(CONTEXT)
 
     assert result is not None
-    assert result.details[-1] == "TimeoutError"
-
-
-def testWriteTestEntry_always_writesALabeledEntryOverHttp(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        "ostorlab.doctor.logs_check.service_account.Credentials.from_service_account_info"
-    )
-    client_mock = mocker.patch("ostorlab.doctor.logs_check.gcp_logging.Client")
-
-    logs_check._write_test_entry(_CREDENTIAL, "scanner-uuid")
-
-    assert client_mock.call_args.kwargs["_use_grpc"] is False
-    log_call = client_mock.return_value.logger.return_value.log_text.call_args
-    assert log_call.kwargs["labels"]["scanner_id"] == "scanner-uuid"
+    assert result.fix is not None
+    assert 'pip install -U "ostorlab[google-cloud-logging]"' in result.fix
