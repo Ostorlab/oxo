@@ -218,3 +218,42 @@ def testDoctor_withAScannerAndJson_printsOnlyTheResults(
 
     assert result.exit_code == 0
     assert json.loads(result.output) == []
+
+
+def testDoctor_whenAnApiKeyIsGivenForTheSavedScanner_usesTheGivenKey(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        _LOAD,
+        return_value=saved_credentials.SavedCredentials(
+            scanner_id="scanner-1", api_key="saved-key"
+        ),
+    )
+    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    runner.invoke(rootcli.rootcli, ["--api-key", "cli-key", "scanner", "doctor"])
+
+    context = run_mock.call_args.args[0]
+    assert context.scanner_id == "scanner-1"
+    assert context.api_key == "cli-key"
+
+
+def testDoctor_whenTheSavedScannerHasAScannerUrl_usesIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        _LOAD,
+        return_value=saved_credentials.SavedCredentials(
+            scanner_id="scanner-1",
+            api_key="saved-key",
+            scanner_url="https://scanner.example.com/graphql",
+        ),
+    )
+    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+
+    context = run_mock.call_args.args[0]
+    assert context.scanner_url == "https://scanner.example.com/graphql"
