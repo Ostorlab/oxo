@@ -1,5 +1,7 @@
 """Doctor check of the Ostorlab and Docker Hub endpoints the scanner needs."""
 
+from concurrent import futures
+
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import scanner_runner
 from ostorlab.doctor import check
@@ -27,8 +29,11 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     details = []
     blocked = []
     intercepted = []
-    for name, url in endpoints(context).items():
-        result = network.probe_from_host(url)
+    urls = endpoints(context)
+    # In parallel: behind a firewall that drops traffic, every probe waits for its timeout.
+    with futures.ThreadPoolExecutor(max_workers=len(urls)) as executor:
+        probes = list(executor.map(network.probe_from_host, urls.values()))
+    for (name, url), result in zip(urls.items(), probes):
         if result.reachable is True:
             details.append(f"✓ {name} ({network.host_port(url)})")
             continue
