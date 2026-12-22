@@ -4,6 +4,7 @@ import datetime
 import functools
 import ipaddress
 import queue
+import re
 import socket
 import threading
 import time
@@ -138,12 +139,15 @@ def _check_http(url: str, is_platform: bool, proxy: str | None = None) -> Check:
     # Internal targets often have a self-signed certificate, which does not make them unreachable.
     # The explicit transport stops httpx from reading proxies from the environment on its own, so the
     # request takes the proxy `_proxy_url` chose; trust_env still loads SSL_CERT_FILE for the platform.
-    with httpx.Client(
-        timeout=CHECK_TIMEOUT.total_seconds(),
-        trust_env=False,
-        transport=httpx.HTTPTransport(
+    try:
+        transport = httpx.HTTPTransport(
             verify=is_platform, trust_env=is_platform, proxy=proxy
-        ),
+        )
+    # An unknown proxy scheme raises ValueError, a SOCKS proxy without socksio ImportError.
+    except (ValueError, ImportError, httpx.InvalidURL) as e:
+        return _failed("http", started, _without_credentials(e), url=url)
+    with httpx.Client(
+        timeout=CHECK_TIMEOUT.total_seconds(), trust_env=False, transport=transport
     ) as client:
         # httpx timeouts are per network operation, so a server dripping bytes needs a deadline on top.
         # A request still blocked on a read when the client closes is not interrupted: its daemon
@@ -167,6 +171,11 @@ def _check_http(url: str, is_platform: bool, proxy: str | None = None) -> Check:
         check["ok"] = False
         check["error"] = f"Proxy authentication required {status_code}."
     return check
+
+
+def _without_credentials(error: Exception) -> str:
+    """The error text with the user and password removed from any URL in it, like a proxy's."""
+    return re.sub(r"(?<=://)[^/@\s]*@", "", f"{type(error).__name__}: {error}")
 
 
 def _passed(name: str, started: float, **details: Unpack[CheckDetails]) -> Check:
