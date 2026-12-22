@@ -27,9 +27,9 @@ def _docker_root_dir() -> str | None:
             root_dir = client.info().get("DockerRootDir")
     except errors.DockerException:
         return None
-    if isinstance(root_dir, str) is False or len(root_dir) == 0:
-        return None
-    return str(root_dir)
+    if isinstance(root_dir, str) is True and len(root_dir) > 0:
+        return root_dir
+    return None
 
 
 def check_disk(context: check.Context) -> check.CheckResult:
