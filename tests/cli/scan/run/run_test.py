@@ -1230,4 +1230,4 @@ def testScanRun_whenInvalidRuntimeProvided_listsSupportedRuntimes() -> None:
     )
 
     assert result.exit_code == 2
-    assert "'unknown' is not one of 'local', 'litelocal', 'hybrid'" in result.output
+    assert "'unknown' is not one of 'local', 'litelocal'.\n" in result.output

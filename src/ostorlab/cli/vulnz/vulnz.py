@@ -15,7 +15,6 @@ from ostorlab.runtimes import registry
                     Specify which runtime to use: \n
                     local: on you local machine\n
                     litelocal: stripped down local runtime\n
-                    hybrid: running partially on Ostorlab cloud and partially on the local machine\n
                    """,
     default="local",
     required=True,

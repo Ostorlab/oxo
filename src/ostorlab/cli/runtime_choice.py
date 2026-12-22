@@ -4,7 +4,7 @@ import typing
 
 import click
 
-RUNTIMES = ["local", "litelocal", "hybrid"]
+RUNTIMES = ["local", "litelocal"]
 REMOVED_CLOUD_RUNTIME = "cloud"
 CLOUD_RUNTIME_REMOVED_MESSAGE = (
     "the cloud runtime was removed; run the scan locally or on your own "
