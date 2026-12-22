@@ -3,6 +3,7 @@
 import datetime
 from typing import Any
 
+import pytest
 from docker import errors
 from pytest_mock import plugin
 
@@ -236,7 +237,10 @@ _ACTIVE_SWARM = {
 }
 
 
-_LONG_AGO = "2026-01-01T10:00:00.123456789Z"
+# Older than docker_check.RECENT, whatever the date the tests run on.
+_LONG_AGO = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).strftime(
+    "%Y-%m-%dT%H:%M:%S.123456789Z"
+)
 
 
 def _service(
@@ -409,3 +413,23 @@ def testCheckDocker_whenTheScanWasCreatedRecently_doesNotReportIt(
     result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.OK
+
+
+@pytest.mark.parametrize("created", [None, "", "yesterday"])
+def testIsRecent_whenTheCreationTimeIsUnknown_treatsItAsRecent(
+    created: str | None,
+) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+
+    result = docker_check._is_recent(created, now)
+
+    assert result is True
+
+
+def testIsRecent_withAnOffset_comparesInUtc() -> None:
+    # 12:30+02:00 is 10:30 UTC, two and a half hours before: not recent. Read as UTC it would be.
+    now = datetime.datetime(2026, 1, 1, 13, 0, tzinfo=datetime.UTC)
+
+    result = docker_check._is_recent("2026-01-01T12:30:00.123456789+02:00", now)
+
+    assert result is False
