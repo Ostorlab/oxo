@@ -133,7 +133,11 @@ def run(
                 )
             )
     for result in results:
-        if result.status != check.Status.OK:
+        if result.status == check.Status.OK:
+            continue
+        if result.fix is None:
+            logger.warning("Scan %s: %s: %s.", scan_id, result.name, result.summary)
+        else:
             logger.warning(
                 "Scan %s: %s: %s. Fix: %s",
                 scan_id,
