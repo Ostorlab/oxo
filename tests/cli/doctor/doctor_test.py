@@ -1,5 +1,6 @@
 """Unit tests for the oxo scanner doctor command."""
 
+import importlib
 import json
 
 import pytest
@@ -7,10 +8,11 @@ from click import testing as click_testing
 from pytest_mock import plugin
 
 from ostorlab.cli import rootcli
-from ostorlab.cli.doctor import doctor as doctor_cli
 from ostorlab.doctor import check
 from ostorlab.scanner import saved_credentials
 
+# The package exposes the click command under the same name as the module.
+doctor_cli = importlib.import_module("ostorlab.cli.doctor.doctor")
 _RUN_CHECKS = "ostorlab.cli.doctor.doctor.doctor_runner.run_checks"
 _LOAD = "ostorlab.cli.doctor.doctor.saved_credentials.load"
 
