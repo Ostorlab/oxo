@@ -1,5 +1,7 @@
 """Doctor check of the API key and the scanner it runs."""
 
+import json
+
 import httpx
 
 from ostorlab import configuration_manager
@@ -9,6 +11,8 @@ from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import check
 
 NAME = "Account"
+# The API calls of the doctor fail fast: behind a firewall that drops traffic, the default would wait 80 seconds.
+API_TIMEOUT_SECONDS = 15
 _MAX_DETAIL_LENGTH = 300
 _KEY_FIX = (
     "Use an API key of an administrator of the organization that owns the scanner: "
@@ -19,7 +23,8 @@ _KEY_FIX = (
 def _error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
     message = str(error)
-    if isinstance(error, ValueError) is True or len(message) == 0:
+    # A body that is not JSON: its message names no cause. Other errors, e.g. a bad proxy scheme, keep theirs.
+    if isinstance(error, json.JSONDecodeError) is True or len(message) == 0:
         return type(error).__name__
     if message.startswith("Response status code is ") is True:
         return message.partition(":")[0]
@@ -46,7 +51,9 @@ def check_account(context: check.Context) -> check.CheckResult | None:
 
     try:
         response = authenticated_runner.AuthenticatedAPIRunner(
-            api_key=context.api_key, endpoint=context.api_url
+            api_key=context.api_key,
+            endpoint=context.api_url,
+            timeout=API_TIMEOUT_SECONDS,
         ).execute(scanner_config.ScannerConfigAPIRequest(scanner_id=context.scanner_id))
     except api_runner.UnauthorizedError:
         return check.CheckResult(
