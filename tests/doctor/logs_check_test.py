@@ -53,7 +53,7 @@ def testCheckLogs_whenTheWriteIsRefused_returnsWarningWithoutLeakingTheCredentia
     _mock_credential(mocker, _CREDENTIAL)
     mocker.patch(
         "ostorlab.doctor.logs_check._write_test_entry",
-        side_effect=google_auth_exceptions.RefreshError("denied"),
+        side_effect=google_auth_exceptions.RefreshError("denied"),  # type: ignore[no-untyped-call]
     )
 
     result = logs_check.check_logs(CONTEXT)
