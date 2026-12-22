@@ -263,6 +263,10 @@ def scanner(
     Run `oxo scanner doctor` to check the machine of a scanner.
     """
     if ctx.invoked_subcommand is not None:
+        if scanner_id is not None or api_url is not None or scanner_url is not None:
+            raise click.UsageError(
+                f"Put the options after the sub-command, e.g. oxo scanner {ctx.invoked_subcommand} --scanner-id <id>."
+            )
         return
     if scanner_id is None:
         raise click.UsageError("Missing option '--scanner-id'.")
