@@ -1,7 +1,10 @@
 """Unit tests for the Account doctor check."""
 
+import json
 from typing import Any
 
+import httpx
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.apis.runners import runner as api_runner
@@ -26,7 +29,17 @@ def testCheckAccount_withoutScannerId_doesNotApply() -> None:
     assert result is None
 
 
-def testCheckAccount_withoutApiKey_returnsError() -> None:
+def _mock_token(mocker: plugin.MockerFixture, token: str | None) -> None:
+    mocker.patch(
+        "ostorlab.doctor.account_check.configuration_manager.ConfigurationManager.authorization_token",
+        new_callable=mocker.PropertyMock,
+        return_value=token,
+    )
+
+
+def testCheckAccount_withoutApiKey_returnsError(mocker: plugin.MockerFixture) -> None:
+    _mock_token(mocker, None)
+
     result = account_check.check_account(check.Context(scanner_id="scanner-uuid"))
 
     assert result is not None
@@ -40,6 +53,7 @@ def testCheckAccount_whenKeyRefused_returnsError(mocker: plugin.MockerFixture) -
     result = account_check.check_account(CONTEXT)
 
     assert result is not None
+    assert result.status == check.Status.ERROR
     assert result.summary == "the API key is refused"
 
 
@@ -102,3 +116,56 @@ def testCheckAccount_whenKeyCanRunTheScanner_returnsOkWithoutLeakingKeys(
     assert result is not None
     assert result.status == check.Status.OK
     assert "scanner-secret" not in str(result.to_dict())
+
+
+def testCheckAccount_withoutApiKeyButLoggedIn_usesTheToken(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_token(mocker, "token")
+    _mock_response(
+        mocker,
+        {
+            "data": {
+                "scanners": {
+                    "scanners": [{"name": "scanner-1", "config": {"apiKey": "k"}}]
+                }
+            }
+        },
+    )
+
+    result = account_check.check_account(check.Context(scanner_id="scanner-uuid"))
+
+    assert result is not None
+    assert result.status == check.Status.OK
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        api_runner.ResponseError("Response errors: boom"),
+        httpx.ConnectError("refused"),
+        json.JSONDecodeError("Expecting value", "<html>", 0),
+    ],
+)
+def testCheckAccount_whenTheConfigCannotBeRead_returnsError(
+    mocker: plugin.MockerFixture, error: Exception
+) -> None:
+    _mock_response(mocker, error)
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert result.summary == "could not read the scanner configuration"
+
+
+def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_response(mocker, {"data": {"scanners": None}})
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert result.summary == "scanner scanner-uuid not found"

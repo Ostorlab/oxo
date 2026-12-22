@@ -85,3 +85,49 @@ def testDoctor_withJsonFlag_printsTheResultsAsJson(
             "fix": None,
         }
     ]
+
+
+def testDoctor_whenNoCheckRuns_saysSoInsteadOfNoIssues(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, ["doctor"])
+
+    assert result.exit_code == 0
+    assert "No checks ran." in result.output
+    assert "No issues found!" not in result.output
+
+
+def testDoctor_withOptions_passesThemToTheChecks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    run_checks = mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    runner.invoke(
+        rootcli.rootcli,
+        [
+            "--api-key",
+            "test-key",
+            "doctor",
+            "--scanner-id",
+            "42",
+            "--target",
+            "https://example.com",
+            "--target",
+            "https://ostorlab.co",
+            "--api-url",
+            "https://api.example.com/apis/graphql",
+            "--scanner-url",
+            "https://scanner.example.com/graphql",
+        ],
+    )
+
+    context = run_checks.call_args.args[0]
+    assert context.api_key == "test-key"
+    assert context.scanner_id == "42"
+    assert context.targets == ("https://example.com", "https://ostorlab.co")
+    assert context.api_url == "https://api.example.com/apis/graphql"
+    assert context.scanner_url == "https://scanner.example.com/graphql"

@@ -2,11 +2,16 @@
 
 from importlib import metadata
 
+import psutil
+
 from ostorlab import auto_updater
 from ostorlab.doctor import check
 
 NAME = "Scanner"
 _UPGRADE_FIX = 'Upgrade: pip install -U "ostorlab[scanner]", then restart the scanner.'
+_IMAGE_UPGRADE_FIX = (
+    "Upgrade: pull the latest ostorlab/oxo image, then restart the scanner container."
+)
 _RUN_FIX = (
     "Start the scanner and keep it running as a service, so it comes back after a reboot: "
     "see the on-prem scanner documentation, section Keep the Scanner Running."
@@ -22,13 +27,25 @@ def _installed_version() -> str:
 
 def _scanner_running(scanner_id: str) -> bool:
     """Whether an `ostorlab scanner` process for this scanner runs on this machine, in a container or not."""
-    try:
-        import psutil
-    except ImportError:
-        return True
+    if len(scanner_id) == 0:
+        return False
     for process in psutil.process_iter(["cmdline"]):
         cmdline = process.info.get("cmdline") or []
-        if "scanner" in cmdline and any(scanner_id in argument for argument in cmdline):
+        if "scanner" in cmdline and _has_scanner_id(cmdline, scanner_id) is True:
+            return True
+    return False
+
+
+def _has_scanner_id(cmdline: list[str], scanner_id: str) -> bool:
+    """Whether the command line passes exactly this scanner id, as --scanner-id=<id> or --scanner-id <id>."""
+    for index, argument in enumerate(cmdline):
+        if argument == f"--scanner-id={scanner_id}":
+            return True
+        if (
+            argument == "--scanner-id"
+            and index + 1 < len(cmdline)
+            and cmdline[index + 1] == scanner_id
+        ):
             return True
     return False
 
@@ -40,11 +57,15 @@ def check_scanner(context: check.Context) -> check.CheckResult:
     fixes = []
     status = check.Status.OK
 
-    latest = auto_updater.AutoUpdater().get_available_update()
+    updater = auto_updater.AutoUpdater()
+    latest = updater.get_available_update()
     if latest is not None:
         status = check.Status.WARNING
         details.append(f"oxo {latest} is available, fixes made since are missing.")
-        fixes.append(_UPGRADE_FIX)
+        if updater.is_running_in_official_docker_image() is True:
+            fixes.append(_IMAGE_UPGRADE_FIX)
+        else:
+            fixes.append(_UPGRADE_FIX)
 
     summary = f"oxo {version}"
     if context.scanner_id is not None:

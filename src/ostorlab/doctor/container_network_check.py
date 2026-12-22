@@ -96,9 +96,11 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     details = []
     blocked_for_containers = []
     unreachable_targets = []
+    reachable = 0
     for name, url in urls.items():
         container_result = from_container.get(url)
         if container_result is not None and container_result.reachable is True:
+            reachable += 1
             details.append(f"✓ {name}")
             continue
         host_result = network.probe_from_host(url)
@@ -117,7 +119,10 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             )
         else:
             # Not reachable at all: reported by the Ostorlab services check.
-            details.append(f"✗ {name}: not reachable ({container_error})")
+            details.append(
+                f"✗ {name}: not reachable from this machine ({host_result.error}) "
+                f"nor from a container ({container_error})"
+            )
 
     overlaps = _overlaps()
     details.extend(overlaps)
@@ -158,9 +163,13 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details=details,
             fix=" ".join(fixes),
         )
+    summary = f"{reachable} addresses reachable from containers"
+    if reachable < len(urls):
+        # The others are not reachable at all: the Ostorlab services check reports them.
+        summary = f"{reachable} of {len(urls)} addresses reachable from containers"
     return check.CheckResult(
         name=NAME,
         status=check.Status.OK,
-        summary=f"{len(urls)} addresses reachable from containers",
+        summary=summary,
         details=details,
     )
