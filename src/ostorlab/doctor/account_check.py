@@ -96,6 +96,8 @@ def check_account(context: check.Context) -> check.CheckResult | None:
         )
     scanner = scanners[0]
     config = scanner.get("config") or {}
+    if isinstance(config, dict) is False:
+        return _unreadable("the answer is not a GraphQL answer")
     if config.get("apiKey") is None:
         return check.CheckResult(
             name=NAME,
