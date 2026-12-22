@@ -2,6 +2,7 @@
 
 import httpx
 
+from ostorlab import configuration_manager
 from ostorlab.apis import scanner_config
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
@@ -21,7 +22,10 @@ def check_account(context: check.Context) -> check.CheckResult | None:
     """
     if context.scanner_id is None:
         return None
-    if context.api_key is None:
+    if (
+        context.api_key is None
+        and configuration_manager.ConfigurationManager().authorization_token is None
+    ):
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
@@ -40,7 +44,8 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             summary="the API key is refused",
             fix="The key is wrong, expired or revoked. " + _KEY_FIX,
         )
-    except (api_runner.Error, httpx.HTTPError) as e:
+    # ValueError: a body that is not JSON, e.g. a proxy page answering 200.
+    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,

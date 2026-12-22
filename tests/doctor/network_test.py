@@ -1,6 +1,7 @@
 """Unit tests for the doctor network probes."""
 
 import ssl
+from unittest import mock
 
 import httpx
 import pytest
@@ -51,12 +52,17 @@ def testHostPort_withAndWithoutPort_returnsFirewallNotation() -> None:
     assert network.host_port("http://10.0.0.5:8080/") == "10.0.0.5:8080"
 
 
-def testProbeFromContainer_parsesCurlExitCodes(mocker: plugin.MockerFixture) -> None:
-    client = mocker.MagicMock()
-    client.containers.run.return_value = (
-        b"0 https://api.example.com/\n28 http://10.0.0.5/\n"
-    )
+def _mock_container(mocker: plugin.MockerFixture, logs: bytes) -> mock.MagicMock:
+    client = mock.MagicMock()
+    client.containers.run.return_value.logs.return_value = logs
     mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
+    return client
+
+
+def testProbeFromContainer_parsesCurlExitCodes(mocker: plugin.MockerFixture) -> None:
+    client = _mock_container(
+        mocker, b"0 https://api.example.com/\n28 http://10.0.0.5/\n"
+    )
 
     results = network.probe_from_container(
         ["https://api.example.com/", "http://10.0.0.5/"]
@@ -78,3 +84,25 @@ def testProbeFromContainer_whenDockerFails_raisesContainerProbeError(
 
     with pytest.raises(network.ContainerProbeError):
         network.probe_from_container(["https://api.example.com/"])
+
+
+def testProbeFromContainer_whenAUrlHasNoResult_raisesWithTheOutput(
+    mocker: plugin.MockerFixture,
+) -> None:
+    client = _mock_container(mocker, b"sh: curl: not found\n")
+
+    with pytest.raises(network.ContainerProbeError, match="curl: not found"):
+        network.probe_from_container(["https://api.example.com/"])
+
+    client.containers.run.return_value.remove.assert_called_once_with(force=True)
+
+
+def testProbeFromHost_whenTheProxySchemeIsNotSupported_returnsUnreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "ftp://proxy.example.com:3128")
+
+    result = network.probe_from_host("https://api.example.com/graphql")
+
+    assert result.reachable is False
+    assert result.error is not None and "Unknown scheme for proxy URL" in result.error
