@@ -83,3 +83,29 @@ def testCheckHostSize_whenMemoryCannotBeRead_returnsWarning(
 
     assert result.status == check.Status.WARNING
     assert result.details == ["no /proc/meminfo"]
+    assert (
+        result.fix
+        == "Check the CPUs and memory of the machine by hand: nproc and free -h."
+    )
+
+
+def testCheckHostSize_whenTheErrorHasNoMessage_showsItsType(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch("psutil.cpu_count", return_value=8)
+    mocker.patch("psutil.virtual_memory", side_effect=OSError())
+
+    result = host_size_check.check_host_size(check.Context())
+
+    assert result.details == ["OSError"]
+
+
+def testCheckHostSize_whenJustBelowTheMargin_showsTheTruncatedMemory(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_host(mocker, cpus=8, memory_gib=28.6)
+
+    result = host_size_check.check_host_size(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.details == ["28 GB of memory, 32 GB recommended."]

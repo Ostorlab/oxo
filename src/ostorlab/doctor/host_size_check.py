@@ -26,9 +26,11 @@ def check_host_size(context: check.Context) -> check.CheckResult:
             name=NAME,
             status=check.Status.WARNING,
             summary="could not read the CPUs and memory",
-            details=[str(e)],
+            details=[str(e) or type(e).__name__],
+            fix="Check the CPUs and memory of the machine by hand: nproc and free -h.",
         )
-    memory_gib = round(memory / GIB)
+    # Truncated like the disk check: rounding up would show 29 GB for 28.6 GB, a warning that looks wrong.
+    memory_gib = memory // GIB
     summary = f"{cpus} CPUs, {memory_gib} GB of memory"
     details = []
     if cpus < RECOMMENDED_CPUS:
