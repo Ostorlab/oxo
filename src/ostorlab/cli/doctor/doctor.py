@@ -154,10 +154,9 @@ def doctor(
     saved = saved_credentials.load()
     if scanner_id is None and saved is not None:
         scanner_id = saved.scanner_id
-    # A key given on the command line or saved by `oxo auth login` wins over the one the scanner was started with.
-    api_key = (ctx.obj or {}).get(
-        "api_key"
-    ) or config_manager.ConfigurationManager().api_key
+    # A key given with --api-key wins. Otherwise the key the scanner runs with is checked, since it is the one that
+    # must work; without either, the account check falls back to the `oxo auth login` token.
+    api_key = (ctx.obj or {}).get("api_key")
     if api_key is None and saved is not None and saved.scanner_id == scanner_id:
         api_key = saved.api_key
     if saved is not None and saved.scanner_id == scanner_id:
