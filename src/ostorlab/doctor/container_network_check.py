@@ -1,9 +1,11 @@
 """Doctor check of the network as the scan agents see it, from inside a container."""
 
 import ipaddress
+import os
 import socket
 import struct
 import sys
+import urllib.parse
 
 import docker
 from docker import errors
@@ -16,6 +18,15 @@ NAME = "Container network"
 ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
 _DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx", "docker_gwbridge")
+# The proxy variables httpx follows for the probes from this machine. The scan containers do not get them.
+_PROXY_VARIABLES = (
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+)
 
 
 def _host_routes() -> list[ipaddress.IPv4Network]:
@@ -44,9 +55,9 @@ def _host_routes() -> list[ipaddress.IPv4Network]:
     return routes
 
 
-def _docker_subnets() -> dict[str, ipaddress.IPv4Network]:
-    """Subnets of the Docker networks, by network name."""
-    subnets = {}
+def _docker_subnets() -> dict[str, list[ipaddress.IPv4Network]]:
+    """IPv4 subnets of the Docker networks, by network name. A network can have several."""
+    subnets: dict[str, list[ipaddress.IPv4Network]] = {}
     try:
         docker_networks = docker.from_env().networks.list()
     except errors.DockerException:
@@ -61,7 +72,7 @@ def _docker_subnets() -> dict[str, ipaddress.IPv4Network]:
             except ValueError:
                 continue
             if isinstance(parsed, ipaddress.IPv4Network):
-                subnets[str(docker_network.name)] = parsed
+                subnets.setdefault(str(docker_network.name), []).append(parsed)
     return subnets
 
 
@@ -69,18 +80,47 @@ def _overlaps() -> list[str]:
     """Docker networks that use the same addresses as a network the machine reaches."""
     routes = _host_routes()
     overlaps = []
-    for name, subnet in _docker_subnets().items():
-        for route in routes:
-            if subnet.overlaps(route) is True:
-                overlaps.append(f"Docker network {name} ({subnet}) overlaps {route}")
+    for name, subnets in _docker_subnets().items():
+        for subnet in subnets:
+            for route in routes:
+                if subnet.overlaps(route) is True:
+                    overlaps.append(
+                        f"Docker network {name} ({subnet}) overlaps {route}"
+                    )
     return overlaps
+
+
+def _target_url(target: str) -> str | None:
+    """The target as a URL, https when no scheme is given. None when it has no host."""
+    url = target if "://" in target else f"https://{target}"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname is None:
+        return None
+    return url
+
+
+def _host_proxy() -> str | None:
+    """The proxy variable this machine's probes go through, None without one."""
+    return next(
+        (name for name in _PROXY_VARIABLES if len(os.environ.get(name, "")) > 0), None
+    )
 
 
 def check_container_network(context: check.Context) -> check.CheckResult:
     """Reach the Ostorlab endpoints and the targets from the machine and from a container, and compare."""
+    details = []
+    invalid_targets = []
+    target_urls = []
+    for target in context.targets:
+        target_url = _target_url(target)
+        if target_url is None:
+            invalid_targets.append(target)
+            details.append(f"✗ Target {target}: not a URL")
+        else:
+            target_urls.append(target_url)
     urls = {
         **ostorlab_services_check.endpoints(context),
-        **{f"Target {target}": target for target in context.targets},
+        **{f"Target {url}": url for url in target_urls},
     }
     try:
         from_container = network.probe_from_container(list(urls.values()))
@@ -94,7 +134,6 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             f"{network.PROBE_IMAGE} from Docker Hub.",
         )
 
-    details = []
     blocked_for_containers = []
     unreachable_targets = []
     reachable = 0
@@ -113,7 +152,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details.append(
                 f"✗ {name}: reachable from this machine, not from a container ({container_error})"
             )
-        elif url in context.targets:
+        elif url in target_urls:
             unreachable_targets.append(url)
             details.append(
                 f"✗ {name}: not reachable from this machine either ({host_result.error})"
@@ -128,35 +167,42 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     overlaps = _overlaps()
     details.extend(overlaps)
 
+    fixes = []
+    if len(blocked_for_containers) > 0:
+        fixes.append(
+            f"A firewall rule or the Docker network setup blocks container traffic to "
+            f"{', '.join(blocked_for_containers)}. Allow traffic from the Docker networks "
+            "(docker network inspect) like the machine's own."
+        )
+        proxy = _host_proxy()
+        if proxy is not None:
+            fixes.append(
+                f"This machine reaches them through the proxy in {proxy}; the scan containers do not use it, "
+                "so they need direct access."
+            )
+    if len(unreachable_targets) > 0:
+        fixes.append(
+            f"Open access from this machine to {', '.join(network.host_port(url) for url in unreachable_targets)}."
+        )
+    if len(invalid_targets) > 0:
+        fixes.append(
+            f"Pass {', '.join(invalid_targets)} as a URL, e.g. --target https://host.example.com."
+        )
+    if len(overlaps) > 0:
+        fixes.append(
+            "Move Docker's address pool off your network (default-address-pools in /etc/docker/daemon.json), "
+            "otherwise scans cannot reach the hosts in the overlapping range."
+        )
+
     if len(blocked_for_containers) > 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
             summary=f"{len(blocked_for_containers)} address(es) reachable from this machine but not from containers",
             details=details,
-            fix=(
-                f"A firewall rule or the Docker network setup blocks container traffic to "
-                f"{', '.join(blocked_for_containers)}. Allow traffic from the Docker networks "
-                "(docker network inspect) like the machine's own"
-                + (
-                    ", and move Docker's address pool off your network (default-address-pools in "
-                    "/etc/docker/daemon.json)."
-                    if len(overlaps) > 0
-                    else "."
-                )
-            ),
+            fix=" ".join(fixes),
         )
-    if len(unreachable_targets) > 0 or len(overlaps) > 0:
-        fixes = []
-        if len(unreachable_targets) > 0:
-            fixes.append(
-                f"Open access from this machine to {', '.join(network.host_port(url) for url in unreachable_targets)}."
-            )
-        if len(overlaps) > 0:
-            fixes.append(
-                "Move Docker's address pool off your network (default-address-pools in /etc/docker/daemon.json), "
-                "otherwise scans cannot reach the hosts in the overlapping range."
-            )
+    if len(fixes) > 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.WARNING,
