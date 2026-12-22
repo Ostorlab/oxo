@@ -1,6 +1,9 @@
 """Unit tests for running the doctor checks."""
 
 import functools
+import logging
+
+import pytest
 
 from ostorlab.doctor import check
 from ostorlab.doctor import disk_check
@@ -67,3 +70,14 @@ def testDefaultChecks_always_runsTheDiskCheckAfterTheDockerCheck() -> None:
     assert disk_check.check_disk in checks
     # The disk check leaves out the Docker failure the Docker check reports first.
     assert checks.index(docker_check.check_docker) < checks.index(disk_check.check_disk)
+
+
+def testRunChecks_whenACheckCrashes_logsTheTracebackOnlyAtDebugLevel(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="ostorlab.doctor.doctor")
+
+    doctor.run_checks(check.Context(), [_crash])
+
+    assert [record.levelno for record in caplog.records] == [logging.DEBUG]
+    assert caplog.records[0].exc_info is not None
