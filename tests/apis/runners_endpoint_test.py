@@ -103,3 +103,21 @@ def testAuthenticatedRunnerAuthenticate_whenEndpointProvided_logsInOnSiblingToke
     api_runner.authenticate()
 
     set_token_mock.assert_called_once_with(authorization_token="the-token")
+
+
+def testAuthenticatedRunnerExecute_withATimeout_sendsTheRequestWithIt(
+    httpx_mock: pytest_httpx.HTTPXMock,
+) -> None:
+    httpx_mock.add_response(method="POST", json={"data": {"test": "ok"}})
+    api_runner = authenticated_runner.AuthenticatedAPIRunner(api_key="key", timeout=15)
+
+    api_runner.execute(_TestRequest())
+
+    sent = httpx_mock.get_request()
+    assert sent is not None
+    assert sent.extensions["timeout"] == {
+        "connect": 15,
+        "read": 15,
+        "write": 15,
+        "pool": 15,
+    }
