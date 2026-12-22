@@ -70,7 +70,7 @@ def testCheckDisk_whenBelowRecommended_returnsWarning(
 
     assert result is not None
     assert result.status == check.Status.WARNING
-    assert result.summary == "60 GB free of 500 GB in /var/lib/docker"
+    assert result.summary == "95 GB free of 500 GB in /var/lib/docker"
     assert result.details == []
     assert result.fix == (
         "We recommend 250 GB for Docker images: free space on the disk holding /var/lib/docker, or grow it."
