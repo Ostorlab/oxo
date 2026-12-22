@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import socket
 import ssl
 import urllib.parse
 
@@ -83,6 +84,21 @@ def probe_from_host(url: str) -> ProbeResult:
                 tls_intercepted=True,
             )
         return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
+    return ProbeResult(url=url, reachable=True)
+
+
+def probe_tcp(host: str, port: int) -> ProbeResult:
+    """Open a TCP connection to a host from this machine, for services that are not HTTP."""
+    url = f"tcp://{host}:{port}"
+    try:
+        with socket.create_connection((host, port), timeout=PROBE_TIMEOUT_SECONDS):
+            pass
+    except TimeoutError:
+        return ProbeResult(url=url, reachable=False, error="the connection times out")
+    except OSError as e:
+        return ProbeResult(
+            url=url, reachable=False, error=e.strerror or type(e).__name__
+        )
     return ProbeResult(url=url, reachable=True)
 
 

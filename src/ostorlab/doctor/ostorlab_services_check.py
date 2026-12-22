@@ -1,19 +1,59 @@
-"""Doctor check of the Ostorlab and Docker Hub endpoints the scanner needs."""
+"""Doctor check of the services the scanner and its agents reach.
 
+The platform gives the list, so it follows what the agents really use. A blocked Ostorlab service stops scans and
+is an error; a blocked third-party service only weakens some agents and is a warning. Without the platform list
+(no scanner, or an older platform), a built-in list of the services every scan needs is used.
+"""
+
+import dataclasses
+import enum
+import logging
 from concurrent import futures
 
+import httpx
+
+from ostorlab import configuration_manager
+from ostorlab.apis import scanner_doctor_hosts
 from ostorlab.apis.runners import authenticated_runner
+from ostorlab.apis.runners import runner as api_runner
 from ostorlab.apis.runners import scanner_runner
 from ostorlab.doctor import check
 from ostorlab.doctor import network
 
+logger = logging.getLogger(__name__)
+
 NAME = "Ostorlab services"
 DOCKER_HUB_REGISTRY_URL = "https://registry-1.docker.io/v2/"
 DOCKER_HUB_AUTH_URL = "https://auth.docker.io/token"
+# Probing many hosts one by one behind a firewall that drops traffic would take minutes.
+MAX_PARALLEL_PROBES = 16
+
+
+class Owner(enum.Enum):
+    OSTORLAB = "OSTORLAB"
+    THIRD_PARTY = "THIRD_PARTY"
+
+
+@dataclasses.dataclass(frozen=True)
+class Service:
+    """A service to reach: an HTTP(S) URL, or a host and port for other protocols."""
+
+    name: str
+    owner: Owner
+    url: str | None = None
+    host: str | None = None
+    port: int | None = None
+
+    @property
+    def address(self) -> str:
+        if self.url is not None:
+            return network.host_port(self.url)
+        return f"{self.host}:{self.port}"
 
 
 def endpoints(context: check.Context) -> dict[str, str]:
-    """The endpoints the scanner and its agents reach, by name."""
+    """The Ostorlab endpoints every scan needs, by name. Also tested from a container by the container network
+    check."""
     return {
         "Ostorlab API": context.api_url
         or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
@@ -24,47 +64,142 @@ def endpoints(context: check.Context) -> dict[str, str]:
     }
 
 
-def check_ostorlab_services(context: check.Context) -> check.CheckResult:
-    """Check that every endpoint answers from this machine, and that HTTPS is not intercepted."""
-    details = []
-    blocked = []
-    intercepted = []
-    urls = endpoints(context)
-    # In parallel: behind a firewall that drops traffic, every probe waits for its timeout.
-    with futures.ThreadPoolExecutor(max_workers=len(urls)) as executor:
-        probes = list(executor.map(network.probe_from_host, urls.values()))
-    for (name, url), result in zip(urls.items(), probes):
-        if result.reachable is True:
-            details.append(f"✓ {name} ({network.host_port(url)})")
-            continue
-        details.append(f"✗ {name} ({network.host_port(url)}): {result.error}")
-        if result.tls_intercepted is True:
-            intercepted.append(network.host_port(url))
-        else:
-            blocked.append(network.host_port(url))
+def _built_in_services(context: check.Context) -> list[Service]:
+    return [
+        Service(name=name, owner=Owner.OSTORLAB, url=url)
+        for name, url in endpoints(context).items()
+    ]
 
-    if len(blocked) == 0 and len(intercepted) == 0:
+
+def _platform_services(context: check.Context) -> list[Service] | None:
+    """The services listed by the platform for this scanner, None when it gives none."""
+    if context.scanner_id is None:
+        return None
+    if (
+        context.api_key is None
+        and configuration_manager.ConfigurationManager().authorization_token is None
+    ):
+        return None
+    try:
+        response = authenticated_runner.AuthenticatedAPIRunner(
+            api_key=context.api_key, endpoint=context.api_url
+        ).execute(
+            scanner_doctor_hosts.ScannerDoctorHostsAPIRequest(
+                scanner_id=context.scanner_id
+            )
+        )
+    # ValueError: a body that is not JSON. An older platform answers an error for the unknown field.
+    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
+        logger.debug("Could not get the hosts to check from the platform: %s", e)
+        return None
+    scanners = ((response.get("data") or {}).get("scanners") or {}).get(
+        "scanners"
+    ) or []
+    if len(scanners) == 0:
+        return None
+    hosts = (scanners[0].get("config") or {}).get("doctorHosts") or []
+    services = []
+    for host in hosts:
+        try:
+            owner = Owner(host["owner"])
+            scheme = str(host["scheme"]).lower()
+            name = str(host.get("purpose") or host["host"])
+            if scheme == "tcp":
+                services.append(
+                    Service(
+                        name=name,
+                        owner=owner,
+                        host=str(host["host"]),
+                        port=int(host["port"]),
+                    )
+                )
+            else:
+                services.append(
+                    Service(
+                        name=name,
+                        owner=owner,
+                        url=f"{scheme}://{host['host']}:{int(host['port'])}/",
+                    )
+                )
+        except (KeyError, TypeError, ValueError):
+            logger.debug("Skipping a host the platform gave in an unknown shape.")
+    if len(services) == 0:
+        return None
+    # The endpoints this scanner is configured with may differ from the platform defaults.
+    configured = {service.address for service in services}
+    for service in _built_in_services(context):
+        if service.address not in configured:
+            services.insert(0, service)
+    return services
+
+
+def _probe(service: Service) -> network.ProbeResult:
+    if service.url is not None:
+        return network.probe_from_host(service.url)
+    return network.probe_tcp(str(service.host), int(service.port or 0))
+
+
+def check_ostorlab_services(context: check.Context) -> check.CheckResult:
+    """Check that every service answers from this machine, and that HTTPS is not intercepted."""
+    services = _platform_services(context) or _built_in_services(context)
+    # In parallel: behind a firewall that drops traffic, every probe waits for its timeout.
+    with futures.ThreadPoolExecutor(
+        max_workers=min(len(services), MAX_PARALLEL_PROBES)
+    ) as executor:
+        probes = list(executor.map(_probe, services))
+
+    details = []
+    blocked: dict[Owner, list[str]] = {Owner.OSTORLAB: [], Owner.THIRD_PARTY: []}
+    intercepted = []
+    for service, result in zip(services, probes):
+        third_party = " (third party)" if service.owner == Owner.THIRD_PARTY else ""
+        if result.reachable is True:
+            details.append(f"✓ {service.name}{third_party} ({service.address})")
+            continue
+        details.append(
+            f"✗ {service.name}{third_party} ({service.address}): {result.error}"
+        )
+        if result.tls_intercepted is True:
+            intercepted.append(service.address)
+        blocked[service.owner].append(service.address)
+
+    ostorlab_blocked = blocked[Owner.OSTORLAB]
+    third_party_blocked = blocked[Owner.THIRD_PARTY]
+    if len(ostorlab_blocked) == 0 and len(third_party_blocked) == 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.OK,
-            summary=f"{len(details)} endpoints reachable",
+            summary=f"{len(services)} services reachable",
             details=details,
         )
     fixes = []
-    if len(blocked) > 0:
+    not_intercepted = [
+        address
+        for address in ostorlab_blocked + third_party_blocked
+        if address not in intercepted
+    ]
+    if len(not_intercepted) > 0:
         fixes.append(
-            f"Allow outbound HTTPS to {', '.join(blocked)}. Behind a proxy, set HTTPS_PROXY for the scanner "
-            "and configure the same proxy for the Docker daemon."
+            f"Allow outbound traffic to {', '.join(not_intercepted)}. Behind a proxy, set HTTPS_PROXY for the "
+            "scanner and configure the same proxy for the Docker daemon."
         )
     if len(intercepted) > 0:
         fixes.append(
             f"Exclude {', '.join(intercepted)} from HTTPS inspection: the scanner does not trust the proxy's "
             "certificate."
         )
+    if len(ostorlab_blocked) > 0:
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.ERROR,
+            summary=f"{len(ostorlab_blocked)} Ostorlab services not reachable",
+            details=details,
+            fix=" ".join(fixes),
+        )
     return check.CheckResult(
         name=NAME,
-        status=check.Status.ERROR,
-        summary=f"{len(blocked) + len(intercepted)} of {len(details)} endpoints not reachable",
+        status=check.Status.WARNING,
+        summary=f"{len(third_party_blocked)} third-party services not reachable, some agents will find less",
         details=details,
         fix=" ".join(fixes),
     )

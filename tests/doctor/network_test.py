@@ -1,5 +1,6 @@
 """Unit tests for the doctor network probes."""
 
+import socket
 import ssl
 from unittest import mock
 
@@ -106,3 +107,25 @@ def testProbeFromHost_whenTheProxySchemeIsNotSupported_returnsUnreachable(
 
     assert result.reachable is False
     assert result.error is not None and "Unknown scheme for proxy URL" in result.error
+
+
+def testProbeTcp_whenThePortListens_returnsReachable() -> None:
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+
+        result = network.probe_tcp("127.0.0.1", port)
+
+    assert result.reachable is True
+
+
+def testProbeTcp_whenNothingListens_returnsTheError() -> None:
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        port = server.getsockname()[1]
+
+    result = network.probe_tcp("127.0.0.1", port)
+
+    assert result.reachable is False
+    assert result.error is not None

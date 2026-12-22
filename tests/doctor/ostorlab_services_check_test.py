@@ -1,7 +1,11 @@
 """Unit tests for the Ostorlab services doctor check."""
 
+from typing import Any
+
+import httpx
 from pytest_mock import plugin
 
+from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import check
 from ostorlab.doctor import network
 from ostorlab.doctor import ostorlab_services_check
@@ -18,7 +22,7 @@ def testCheckOstorlabServices_whenAllReachable_returnsOk(
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert result.status == check.Status.OK
-    assert result.summary == "4 endpoints reachable"
+    assert result.summary == "4 services reachable"
 
 
 def testCheckOstorlabServices_whenOneBlockedAndOneIntercepted_listsBothFixes(
@@ -43,9 +47,9 @@ def testCheckOstorlabServices_whenOneBlockedAndOneIntercepted_listsBothFixes(
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "2 of 4 endpoints not reachable"
+    assert result.summary == "2 Ostorlab services not reachable"
     assert result.fix is not None
-    assert "Allow outbound HTTPS to registry-1.docker.io:443" in result.fix
+    assert "Allow outbound traffic to registry-1.docker.io:443" in result.fix
     assert "Exclude scanner.ostorlab.co:443 from HTTPS inspection" in result.fix
 
 
@@ -59,3 +63,147 @@ def testEndpoints_withCustomUrls_usesThem() -> None:
 
     assert urls["Ostorlab API"] == "https://api.internal.example/graphql"
     assert urls["Ostorlab scanner API"] == "https://scanner.internal.example/graphql"
+
+
+_RUNNER = "ostorlab.doctor.ostorlab_services_check.authenticated_runner.AuthenticatedAPIRunner"
+_SCANNER = check.Context(api_key="key", scanner_id="scanner-uuid")
+_PLATFORM_HOSTS = [
+    {
+        "host": "api.ostorlab.co",
+        "port": 443,
+        "scheme": "https",
+        "owner": "OSTORLAB",
+        "purpose": "Ostorlab API",
+    },
+    {
+        "host": "bus.example.com",
+        "port": 30222,
+        "scheme": "tcp",
+        "owner": "OSTORLAB",
+        "purpose": "Stop scan bus",
+    },
+    {
+        "host": "api.osv.dev",
+        "port": 443,
+        "scheme": "https",
+        "owner": "THIRD_PARTY",
+        "purpose": "OSV vulnerability data",
+    },
+]
+
+
+def _mock_platform(mocker: plugin.MockerFixture, response: Any) -> None:
+    runner = mocker.patch(_RUNNER)
+    if isinstance(response, Exception):
+        runner.return_value.execute.side_effect = response
+    else:
+        runner.return_value.execute.return_value = {
+            "data": {"scanners": {"scanners": [{"config": {"doctorHosts": response}}]}}
+        }
+
+
+def _mock_probes(
+    mocker: plugin.MockerFixture, blocked: tuple[str, ...] = ()
+) -> list[str]:
+    probed: list[str] = []
+
+    def probe(url: str) -> network.ProbeResult:
+        probed.append(url)
+        if any(host in url for host in blocked):
+            return network.ProbeResult(url=url, reachable=False, error="refused")
+        return network.ProbeResult(url=url, reachable=True)
+
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_from_host",
+        side_effect=probe,
+    )
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_tcp",
+        side_effect=lambda host, port: probe(f"tcp://{host}:{port}"),
+    )
+    return probed
+
+
+def testCheckOstorlabServices_withThePlatformList_probesEveryHostWithItsProtocol(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, _PLATFORM_HOSTS)
+    probed = _mock_probes(mocker)
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.status == check.Status.OK
+    assert "tcp://bus.example.com:30222" in probed
+    assert "https://api.osv.dev:443/" in probed
+    # The scanner endpoint and Docker Hub are always tested, even when the platform list misses them.
+    assert "https://registry-1.docker.io/v2/" in probed
+    assert "✓ OSV vulnerability data (third party) (api.osv.dev:443)" in result.details
+
+
+def testCheckOstorlabServices_whenOnlyAThirdPartyIsBlocked_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, _PLATFORM_HOSTS)
+    _mock_probes(mocker, blocked=("osv.dev",))
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.status == check.Status.WARNING
+    assert (
+        result.summary
+        == "1 third-party services not reachable, some agents will find less"
+    )
+
+
+def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, _PLATFORM_HOSTS)
+    _mock_probes(mocker, blocked=("bus.example.com", "osv.dev"))
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.status == check.Status.ERROR
+    assert result.summary == "1 Ostorlab services not reachable"
+    assert result.fix is not None
+    assert "bus.example.com:30222, api.osv.dev:443" in result.fix
+
+
+def testCheckOstorlabServices_whenThePlatformDoesNotKnowTheField_usesTheBuiltInList(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(
+        mocker,
+        api_runner.ResponseError(
+            'Cannot query field "doctorHosts" on type "ScannerConfigType".'
+        ),
+    )
+    probed = _mock_probes(mocker)
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.summary == "4 services reachable"
+    assert len(probed) == 4
+
+
+def testCheckOstorlabServices_whenThePlatformIsUnreachable_usesTheBuiltInList(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, httpx.ConnectError("down"))
+    _mock_probes(mocker, blocked=("api.ostorlab.co",))
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.status == check.Status.ERROR
+    assert result.summary == "1 Ostorlab services not reachable"
+
+
+def testCheckOstorlabServices_withAHostInAnUnknownShape_skipsIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, [*_PLATFORM_HOSTS, {"host": "x", "owner": "SOMEONE"}])
+    probed = _mock_probes(mocker)
+
+    ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert all("://x" not in url for url in probed)
