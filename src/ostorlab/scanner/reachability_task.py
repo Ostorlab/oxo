@@ -112,13 +112,16 @@ def _check_tcp(dns_check: Check, port: int) -> Check:
         return _failed("tcp", started, dns_check["error"] or "No address.", port=port)
     deadline = started + CHECK_TIMEOUT.total_seconds()
     error: BaseException = OSError("No address to connect to.")
-    for address in dns_check.get("addresses", []):
+    addresses = dns_check.get("addresses", [])
+    for tried, address in enumerate(addresses):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             error = _deadline_error()
             break
+        # A share of the time, so an address that does not answer leaves some to the next ones.
+        timeout = remaining / (len(addresses) - tried)
         try:
-            with socket.create_connection((address, port), timeout=remaining):
+            with socket.create_connection((address, port), timeout=timeout):
                 return _passed("tcp", started, port=port)
         except (OSError, ValueError) as e:
             error = e
