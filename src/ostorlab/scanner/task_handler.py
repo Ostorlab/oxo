@@ -25,7 +25,7 @@ COMMAND_KIND = "COMMAND"
 REACHABILITY_KIND = "REACHABILITY"
 PENDING_STATUS = "PENDING"
 POLL_INTERVAL = datetime.timedelta(seconds=5)
-# A guess, not measured: time to kill the running command and report it.
+# A guess, not measured: time to end the running task and report it.
 STOP_TIMEOUT = datetime.timedelta(seconds=5)
 # Guesses, not measured: about 90 seconds of waits, to outlast a restart of the scanning engine.
 COMPLETE_ATTEMPTS = 8
@@ -109,7 +109,7 @@ class TaskHandler:
         self._worker.start()
 
     def stop(self) -> None:
-        """Stop polling and kill the running command, which would outlive the scanner without its time limit."""
+        """Stop polling and end the running task: a command would outlive the scanner without its time limit."""
         self._stopped.set()
         if self._worker is not None:
             self._worker.join(timeout=STOP_TIMEOUT.total_seconds())
@@ -224,7 +224,9 @@ class TaskHandler:
                     "The reachability targets must be a list of non-empty strings."
                 )
             reachability_result = reachability_task.run_reachability(
-                platform_endpoints=self._platform_endpoints, targets=targets
+                platform_endpoints=self._platform_endpoints,
+                targets=targets,
+                stopped=self._stopped,
             )
             return (
                 reachability_task.is_successful(reachability_result),

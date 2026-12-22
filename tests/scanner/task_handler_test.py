@@ -118,7 +118,7 @@ def testProcessPendingTasks_whenReachabilityTask_completesWithPlatformAndTargets
     handler.process_pending_tasks()
 
     run_reachability.assert_called_once_with(
-        platform_endpoints=PLATFORM_ENDPOINTS, targets=["10.0.0.1"]
+        platform_endpoints=PLATFORM_ENDPOINTS, targets=["10.0.0.1"], stopped=mocker.ANY
     )
     completions = _completions(runner)
     assert completions[0]["succeeded"] is True
@@ -425,6 +425,33 @@ def testStop_whileACommandRuns_killsItAndReportsIt(
     [completion] = _completions(runner)
     assert completion["succeeded"] is False
     assert "The scanner stopped" in completion["result"]["error"]
+
+
+def testStop_whileAReachabilityTaskRuns_reportsWhatIsNotChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    checking = threading.Event()
+    release = threading.Event()
+
+    def _check_target(target: str) -> dict[str, Any]:
+        checking.set()
+        release.wait(timeout=20)
+        return {"target": target, "checks": []}
+
+    mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+    runner = _runner(mocker, tasks=[_reachability_task("27", ["10.0.0.5"])])
+    handler = task_handler.TaskHandler(runner=runner, platform_endpoints={})
+
+    handler.start()
+    checking.wait(timeout=5)
+    handler.stop()
+    completions = _completions(runner)
+    release.set()
+
+    [completion] = completions
+    assert completion["succeeded"] is False
+    [target] = completion["result"]["targets"]
+    assert target["checks"][0]["error"] == "Not checked: the scanner stopped."
 
 
 def testStop_whenFetchedTasksAreWaiting_doesNotRunThem(
