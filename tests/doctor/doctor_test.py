@@ -67,3 +67,15 @@ def testRunChecks_whenACheckWithoutNameCrashes_reportsItUnderItsTypeName() -> No
     assert len(results) == 1
     assert results[0].name == "partial"
     assert results[0].status == check.Status.ERROR
+
+
+def _crash_without_message(context: check.Context) -> check.CheckResult:
+    raise AssertionError()
+
+
+def testRunChecks_whenACheckCrashesWithoutMessage_reportsTheExceptionType() -> None:
+    checks = [_crash_without_message]
+
+    results = doctor.run_checks(check.Context(), checks)
+
+    assert results[0].details == ["AssertionError"]
