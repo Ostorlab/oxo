@@ -2,10 +2,12 @@
 
 import datetime
 import os
+import subprocess
 import sys
 import time
 
 import pytest
+from pytest_mock import plugin
 
 from ostorlab.scanner import command_task
 
@@ -93,6 +95,46 @@ def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsAtTheTim
 
     assert result["stdout"] == "started\n"
     assert result["duration_seconds"] < 10
+
+
+def testRunCommand_whenShellExitsAndEscapedChildKeepsOutputOpen_returnsWithoutWaitingForTheTimeout() -> (
+    None
+):
+    escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)'"
+
+    result = command_task.run_command(
+        command=f"{escape} & sleep 1; echo started",
+        timeout=datetime.timedelta(seconds=15),
+    )
+
+    assert result["stdout"] == "started\n"
+    assert result["exit_code"] == 0
+    assert result["duration_seconds"] < 6
+
+
+def testRunCommand_whenWaitRaises_killsTheCommandBeforeRaising(
+    mocker: plugin.MockerFixture,
+) -> None:
+    wait = subprocess.Popen.wait
+    calls: list[float | None] = []
+
+    def _interrupted_wait(
+        process: subprocess.Popen[bytes], timeout: float | None = None
+    ) -> int:
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise RuntimeError("interrupted")
+        return wait(process, timeout)
+
+    mocker.patch.object(
+        subprocess.Popen, "wait", autospec=True, side_effect=_interrupted_wait
+    )
+    started = time.monotonic()
+
+    with pytest.raises(RuntimeError):
+        command_task.run_command(command="sleep 30")
+
+    assert time.monotonic() - started < 5
 
 
 def testRunCommand_whenBackgroundChildClosesItsOutput_killsItWhenTheShellExits() -> (
