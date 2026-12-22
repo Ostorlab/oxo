@@ -293,8 +293,8 @@ Error: Invalid value for '--order-by' / '-o': 'invalid' is not one of 'risk_rati
     )
 
 
-def testVulnzList_whenCloudRuntimeProvided_rejectsItAsInvalidChoice() -> None:
-    """The cloud runtime was removed, vulnz rejects it as an invalid runtime choice."""
+def testVulnzList_whenCloudRuntimeProvided_failsWithRemovedRuntimeMessage() -> None:
+    """The cloud runtime was removed, vulnz explains it instead of listing vulnerabilities."""
     runner = CliRunner()
 
     result = runner.invoke(
@@ -302,4 +302,4 @@ def testVulnzList_whenCloudRuntimeProvided_rejectsItAsInvalidChoice() -> None:
     )
 
     assert result.exit_code == 2
-    assert "'cloud' is not one of" in result.output
+    assert "the cloud runtime was removed" in result.output

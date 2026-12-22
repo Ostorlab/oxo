@@ -170,8 +170,8 @@ def testRunScanCLI_whenValidAgentsAreProvidedWithNoAsset_ShowSpecifySubCommandEr
     assert result.exit_code == 2
 
 
-def testScanRun_whenCloudRuntimeProvided_rejectsItAsInvalidChoice() -> None:
-    """The cloud runtime was removed, the CLI rejects it as an invalid runtime choice."""
+def testScanRun_whenCloudRuntimeProvided_failsWithRemovedRuntimeMessage() -> None:
+    """The cloud runtime was removed, the CLI explains it instead of running the scan."""
     runner = CliRunner()
 
     result = runner.invoke(
@@ -180,8 +180,10 @@ def testScanRun_whenCloudRuntimeProvided_rejectsItAsInvalidChoice() -> None:
     )
 
     assert result.exit_code == 2
+    assert result.exception is not None
     assert "Invalid value for '--runtime'" in result.output
-    assert "'cloud' is not one of" in result.output
+    assert "the cloud runtime was removed" in result.output
+    assert "start it from the Ostorlab platform" in result.output
 
 
 def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(
@@ -1216,3 +1218,16 @@ def testRunScan_whenEndpointUrlIsInvalid_exitsWithUsageError(
     assert result.exit_code == 2
     mock_get_details.assert_not_called()
     mock_install.assert_not_called()
+
+
+def testScanRun_whenInvalidRuntimeProvided_listsSupportedRuntimes() -> None:
+    """Runtimes other than the removed cloud runtime keep the usual invalid choice error."""
+    runner = CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli,
+        ["scan", "--runtime=unknown", "run", "--agent=agent1", "ip", "8.8.8.8"],
+    )
+
+    assert result.exit_code == 2
+    assert "'unknown' is not one of 'local', 'litelocal', 'hybrid'" in result.output
