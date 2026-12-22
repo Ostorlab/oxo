@@ -30,16 +30,17 @@ def run_checks(
         checks = DEFAULT_CHECKS
     results = []
     for run_check in checks:
+        name = getattr(run_check, "__name__", type(run_check).__name__)
         try:
             result = run_check(context)
             if result is not None:
                 results.append(result)
         # A broken check must not hide the results of the others.
         except Exception as e:
-            logger.exception("Doctor check %s crashed.", run_check.__name__)
+            logger.exception("Doctor check %s crashed.", name)
             results.append(
                 check.CheckResult(
-                    name=run_check.__name__,
+                    name=name,
                     status=check.Status.ERROR,
                     summary="the check could not run",
                     details=[str(e)],

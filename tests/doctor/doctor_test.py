@@ -1,5 +1,7 @@
 """Unit tests for running the doctor checks."""
 
+import functools
+
 from ostorlab.doctor import check
 from ostorlab.doctor import doctor
 
@@ -55,3 +57,13 @@ def testRunChecks_whenACheckDoesNotApply_leavesItOut() -> None:
     results = doctor.run_checks(check.Context(), checks)
 
     assert [result.name for result in results] == ["Disk"]
+
+
+def testRunChecks_whenACheckWithoutNameCrashes_reportsItUnderItsTypeName() -> None:
+    checks = [functools.partial(_crash)]
+
+    results = doctor.run_checks(check.Context(), checks)
+
+    assert len(results) == 1
+    assert results[0].name == "partial"
+    assert results[0].status == check.Status.ERROR
