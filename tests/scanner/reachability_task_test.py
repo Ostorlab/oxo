@@ -757,20 +757,28 @@ def testCheckTarget_whenHostHasAPort_connectsOnlyToThatPort(
     ] == [("dns", True, None), ("tcp", True, 5432)]
 
 
+@pytest.mark.parametrize(
+    "target, port",
+    [
+        ("db.internal:70000", 70000),
+        ("db.internal:0", 0),
+        ("https://db.internal:0/login", 0),
+    ],
+)
 def testCheckTarget_whenPortIsOutOfRange_failsWithoutProbing(
-    mocker: plugin.MockerFixture,
+    mocker: plugin.MockerFixture, target: str, port: int
 ) -> None:
     _mock_network(mocker)
     create_connection = mocker.patch(
         "ostorlab.scanner.reachability_task.socket.create_connection"
     )
 
-    result = reachability_task.check_target("db.internal:70000")
+    result = reachability_task.check_target(target)
 
     create_connection.assert_not_called()
     assert [
         (check["check"], check["ok"], check["error"]) for check in result["checks"]
-    ] == [("tcp", False, "ValueError: Port 70000 is out of range.")]
+    ] == [("tcp", False, f"ValueError: Port {port} is out of range.")]
 
 
 def testCheckTarget_whenHostHasSeveralAddresses_triesThemInTheOrderOfTheResolver(
