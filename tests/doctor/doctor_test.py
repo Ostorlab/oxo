@@ -9,6 +9,7 @@ from ostorlab.doctor import check
 from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import doctor
+from ostorlab.doctor import host_size_check
 
 
 def _ok(context: check.Context | None = None) -> check.CheckResult:
@@ -70,6 +71,12 @@ def testDefaultChecks_always_runsTheDiskCheckAfterTheDockerCheck() -> None:
     assert disk_check.check_disk in checks
     # The disk check leaves out the Docker failure the Docker check reports first.
     assert checks.index(docker_check.check_docker) < checks.index(disk_check.check_disk)
+
+
+def testDefaultChecks_always_includesTheHostSizeCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert host_size_check.check_host_size in checks
 
 
 def testRunChecks_whenACheckCrashes_logsTheTracebackOnlyAtDebugLevel(
