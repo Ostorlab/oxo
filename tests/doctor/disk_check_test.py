@@ -64,13 +64,13 @@ def testCheckDisk_whenBelowRecommended_returnsWarning(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_docker_root(mocker)
-    _mock_free(mocker, free_gib=95)
+    _mock_free(mocker, free_gib=120)
 
     result = disk_check.check_disk(check.Context())
 
     assert result is not None
     assert result.status == check.Status.WARNING
-    assert result.summary == "95 GB free of 500 GB in /var/lib/docker"
+    assert result.summary == "120 GB free of 500 GB in /var/lib/docker"
     assert result.details == []
     assert result.fix == (
         "We recommend 250 GB for Docker images: free space on the disk holding /var/lib/docker, or grow it."
