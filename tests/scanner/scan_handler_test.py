@@ -848,7 +848,9 @@ def testTriggerScanWithRollback_withPreScanProblems_logsThemAndSendsNothingToThe
         ),
     )
     mocker.patch("ostorlab.scanner.pre_scan_check.check_leftovers", return_value=ok)
-    mocker.patch("ostorlab.scanner.pre_scan_check.disk_check.check_disk", return_value=ok)
+    mocker.patch(
+        "ostorlab.scanner.pre_scan_check.disk_check.check_disk", return_value=ok
+    )
     mocker.patch(
         "ostorlab.scanner.pre_scan_check.container_network_check.check_container_network",
         return_value=ok,
