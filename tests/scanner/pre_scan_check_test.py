@@ -133,3 +133,18 @@ def testRun_whenAProblemHasNoFix_logsItWithoutAFixClause(
 
     assert "Scan 7: Pre-scan check: could not run." in caplog.text
     assert "Fix:" not in caplog.text
+
+
+def testRun_whenACheckDoesNotApply_leavesItOut(mocker: plugin.MockerFixture) -> None:
+    ok = check.CheckResult(name="x", status=check.Status.OK, summary="ok")
+    mocker.patch(f"{_MODULE}.check_agents", return_value=ok)
+    mocker.patch(f"{_MODULE}.disk_check.check_disk", return_value=None)
+    mocker.patch(
+        f"{_MODULE}.container_network_check.check_container_network", return_value=ok
+    )
+    mocker.patch(f"{_MODULE}.check_leftovers", return_value=ok)
+    mocker.patch(f"{_MODULE}._scan_targets", return_value=[])
+
+    results = pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
+
+    assert len(results) == 3
