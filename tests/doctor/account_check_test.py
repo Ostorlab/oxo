@@ -208,7 +208,9 @@ def testCheckAccount_whenTheScanningEngineKnowsTheKey_saysTheScannerIsRegistered
         result.summary == "scanner scanner-1 is registered and its API key can run it"
     )
     _scanning_engine.assert_called_once_with(
-        api_key="scanner-secret", endpoint="https://scanner.example.com/graphql"
+        api_key="scanner-secret",
+        endpoint="https://scanner.example.com/graphql",
+        timeout=account_check.API_TIMEOUT_SECONDS,
     )
 
 
