@@ -124,3 +124,8 @@ def testCheckDisk_whenDockerAnswersWithoutItsRootDir_returnsWarning(
     assert result is not None
     assert result.status == check.Status.WARNING
     assert result.summary == "Docker does not say where it stores its images"
+    assert result.fix == (
+        "Check that the Docker data disk has at least 100 GB free: docker info shows the Docker Root Dir, "
+        "then df -h on it, or the disk image size in Docker Desktop settings."
+    )
+    assert result.details == []

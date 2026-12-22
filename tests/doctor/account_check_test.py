@@ -325,6 +325,8 @@ def testCheckAccount_always_usesAShortApiTimeout(mocker: plugin.MockerFixture) -
         {"data": {"scanners": {"scanners": "blocked"}}},
         {"data": {"scanners": {"scanners": ["blocked"]}}},
         {"data": {"scanners": {"scanners": [{"name": "s", "config": "blocked"}]}}},
+        {"data": {"scanners": []}},
+        {"data": {"scanners": {"scanners": [{"name": "s", "config": []}]}}},
     ],
 )
 def testCheckAccount_whenTheAnswerIsNotAGraphqlAnswer_returnsUnreadable(
