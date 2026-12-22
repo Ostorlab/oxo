@@ -687,6 +687,7 @@ def testHandleMessages_whenAutoUpdateAndAScannerTaskRuns_doesNotUpdate(
     get_update_mock = mocker.patch.object(
         auto_updater.AutoUpdater, "get_available_update", return_value="2.26.0"
     )
+    install_mock = mocker.patch.object(auto_updater.AutoUpdater, "install_version")
     restart_mock = mocker.patch.object(auto_updater.AutoUpdater, "restart")
     scanner_task_handler = mocker.MagicMock()
     scanner_task_handler.pause.return_value.__enter__.return_value = False
@@ -705,6 +706,7 @@ def testHandleMessages_whenAutoUpdateAndAScannerTaskRuns_doesNotUpdate(
         handler.handle_messages(runner=runner)
 
     get_update_mock.assert_not_called()
+    install_mock.assert_not_called()
     restart_mock.assert_not_called()
 
 
