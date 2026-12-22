@@ -169,3 +169,32 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
     assert result is not None
     assert result.status == check.Status.ERROR
     assert result.summary == "scanner scanner-uuid not found"
+
+
+@pytest.mark.parametrize(
+    "error,detail",
+    [
+        (
+            api_runner.ResponseError(
+                "Response errors: Variable '$scannerUuid' got invalid value 'abc'"
+            ),
+            "Response errors: Variable '$scannerUuid' got invalid value 'abc'",
+        ),
+        (
+            api_runner.ResponseError(
+                "Response status code is 502: <html><body>Bad gateway</body></html>"
+            ),
+            "Response status code is 502",
+        ),
+        (json.JSONDecodeError("Expecting value", "<html>", 0), "JSONDecodeError"),
+    ],
+)
+def testCheckAccount_whenTheConfigCannotBeRead_showsTheReason(
+    mocker: plugin.MockerFixture, error: Exception, detail: str
+) -> None:
+    _mock_response(mocker, error)
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.details == [detail]
