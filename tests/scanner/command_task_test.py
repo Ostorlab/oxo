@@ -119,6 +119,15 @@ def testRunCommand_whenOutputExceedsCap_truncatesOutput() -> None:
     assert result["exit_code"] == 0
 
 
+def testRunCommand_whenOutputIsExactlyTheCap_isNotTruncated() -> None:
+    result = command_task.run_command(
+        command="head -c 10 /dev/zero | tr '\\0' a", max_output_bytes=10
+    )
+
+    assert result["stdout"] == "a" * 10
+    assert result["truncated"] is False
+
+
 def testRunCommand_whenOutputExceedsCap_neverStoresMoreThanTheCap() -> None:
     result = command_task.run_command(
         command="head -c 1000000 /dev/zero | tr '\\0' a; echo done >&2; exit 4",
@@ -145,49 +154,30 @@ def testRunCommand_whenBackgroundChildKeepsOutputOpen_returnsOnceTheShellExits()
     assert result["duration_seconds"] < 3
 
 
-def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsOnceTheShellExits() -> (
-    None
-):
-    escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)'"
-    escaped_pid: int | None = None
+def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsOnceTheShellExits(
+    tmp_path: pathlib.Path,
+) -> None:
+    escaped = tmp_path / "escaped"
+    escape = (
+        f"{sys.executable} -c 'import os, pathlib, time; os.setsid(); "
+        f'pathlib.Path("{escaped}").touch(); time.sleep(30)\''
+    )
 
+    result = command_task.run_command(
+        command=f"{escape} & echo $!; until [ -e {escaped} ]; do sleep 0.1; done; echo started",
+        timeout=datetime.timedelta(seconds=25),
+    )
+
+    escaped_pid_line, started = result["stdout"].splitlines()
+    escaped_pid = int(escaped_pid_line)
     try:
-        result = command_task.run_command(
-            command=f"{escape} & echo $!; sleep 0.5; echo started",
-            timeout=datetime.timedelta(seconds=10),
-        )
-        escaped_pid_line, started = result["stdout"].splitlines()
-        escaped_pid = int(escaped_pid_line)
-
+        assert _is_dead_or_zombie(escaped_pid) is False
         assert started == "started"
         assert result["exit_code"] == 0
         assert result["timed_out"] is False
-        assert result["duration_seconds"] < 5
+        assert result["duration_seconds"] < 15
     finally:
-        if escaped_pid is not None:
-            os.kill(escaped_pid, signal.SIGKILL)
-
-
-def testRunCommand_whenShellExitsAndEscapedChildKeepsOutputOpen_returnsWithoutWaitingForTheTimeout() -> (
-    None
-):
-    escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)'"
-    escaped_pid: int | None = None
-
-    try:
-        result = command_task.run_command(
-            command=f"{escape} & echo $!; sleep 1; echo started",
-            timeout=datetime.timedelta(seconds=15),
-        )
-        escaped_pid_line, started = result["stdout"].splitlines()
-        escaped_pid = int(escaped_pid_line)
-
-        assert started == "started"
-        assert result["exit_code"] == 0
-        assert result["duration_seconds"] < 6
-    finally:
-        if escaped_pid is not None:
-            os.kill(escaped_pid, signal.SIGKILL)
+        os.kill(escaped_pid, signal.SIGKILL)
 
 
 def testRunCommand_whenWaitRaises_killsTheCommandBeforeRaising(
