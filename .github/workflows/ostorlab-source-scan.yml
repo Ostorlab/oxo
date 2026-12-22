@@ -23,5 +23,5 @@ jobs:
         with:
           scan_profile: source_code_fast_scan
           asset_type: repository
-          scan_title: source_code_scan_ci
+          scan_title: "${{ github.event.repository.name }} #${{ github.event.pull_request.number }}"
           ostorlab_api_key: ${{ secrets.SOURCE_CODE_SCAN_API_KEY }}
