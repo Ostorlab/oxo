@@ -87,6 +87,9 @@ class ScanHandler:
             retry_wait if retry_wait is not None else SCANNER_RETRY_WAIT
         )
         self._docker_client = docker.from_env()
+        # Scans already checked by this process: a scan that keeps failing to start is retried every few seconds,
+        # and its checks start a container and query the store for each agent.
+        self._pre_scan_checked_ids: set[str] = set()
 
     def close(self) -> None:
         self._docker_client.close()
@@ -353,7 +356,14 @@ class ScanHandler:
     def _run_pre_scan_check(
         self, reserved_scan: dict[str, Any], api_key: str | None
     ) -> None:
-        """Check what the scan needs and send the results with the scanner state. Report only, never blocks."""
+        """Check what the scan needs and send the results with the scanner state. Report only, never blocks.
+
+        Runs once per scan: the retries of a scan that keeps failing to start reuse the first results.
+        """
+        scan_id = str(reserved_scan.get("id"))
+        if scan_id in self._pre_scan_checked_ids:
+            return
+        self._pre_scan_checked_ids.add(scan_id)
         try:
             results = pre_scan_check.run(
                 request=reserved_scan, api_key=api_key, api_url=self._api_url

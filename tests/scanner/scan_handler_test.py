@@ -854,3 +854,28 @@ def testTriggerScanWithRollback_withPreScanProblems_keepsThemForTheNextState(
             "fix": None,
         }
     ]
+
+
+def testTriggerScanWithRollback_whenTheSameScanIsRetried_checksItOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=mocker.MagicMock()
+    )
+    check_mock = mocker.patch(
+        "ostorlab.scanner.scan_handler.pre_scan_check.run", return_value=[]
+    )
+    mocker.patch("ostorlab.scanner.scan_handler.callbacks.start_scan", return_value=42)
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter)
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
+    )
+
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
+    )
+
+    assert check_mock.call_count == 1
