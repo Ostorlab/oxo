@@ -134,6 +134,7 @@ def testCheckContainerNetwork_whenTestContainerCannotRun_returnsWarning(
 
     assert result.status == check.Status.WARNING
     assert result.summary == "could not start a test container"
+    assert result.fix is not None and "Fix Docker first" in result.fix
 
 
 def testOverlaps_whenDockerSubnetCoversACompanyRoute_reportsIt(

@@ -21,7 +21,12 @@ def check_docker(context: check.Context) -> check.CheckResult:
             summary="CPU architecture not supported",
             fix="Run the scanner on an x86_64 or arm64 machine.",
         )
-    if shutil.which("docker") is None:
+    # The oxo image has no Docker CLI and talks to the mounted Docker socket: only a missing CLI with no
+    # reachable daemon means Docker is not installed.
+    if (
+        shutil.which("docker") is None
+        and docker_requirements_checker.is_docker_working() is False
+    ):
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
