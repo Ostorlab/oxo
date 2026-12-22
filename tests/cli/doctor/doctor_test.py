@@ -120,6 +120,7 @@ def testDoctor_withOptions_passesThemToTheChecks(
         [
             "--api-key",
             "test-key",
+            "scanner",
             "doctor",
             "--scanner-id",
             "42",
