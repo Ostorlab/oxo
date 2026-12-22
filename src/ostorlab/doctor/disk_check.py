@@ -37,16 +37,14 @@ def _docker_root_dir() -> str | None:
     return root_dir
 
 
-def check_disk(context: check.Context) -> check.CheckResult:
-    """Check that the disk storing the Docker images has room for the agents of a scan."""
+def check_disk(context: check.Context) -> check.CheckResult | None:
+    """Check that the disk storing the Docker images has room for the agents of a scan.
+
+    Left out when Docker does not answer: the Docker check already reports it.
+    """
     root_dir = _docker_root_dir()
     if root_dir is None:
-        return check.CheckResult(
-            name=NAME,
-            status=check.Status.WARNING,
-            summary="could not find where Docker stores its images",
-            fix="Make Docker reachable first, see the Docker check.",
-        )
+        return None
     try:
         usage = shutil.disk_usage(root_dir)
     except OSError:
@@ -55,8 +53,8 @@ def check_disk(context: check.Context) -> check.CheckResult:
             name=NAME,
             status=check.Status.WARNING,
             summary=f"could not read the free space of {root_dir}",
-            fix="Check that the Docker disk has at least "
-            f"{RECOMMENDED_FREE_GIB} GB free (docker system df).",
+            fix=f"Check that the disk holding {root_dir} has at least {RECOMMENDED_FREE_GIB} GB free: "
+            f"df -h {root_dir} on the Docker host, or the disk image size in Docker Desktop settings.",
         )
 
     free_gib = usage.free // GIB
