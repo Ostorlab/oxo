@@ -95,3 +95,9 @@ def testDefaultChecks_always_includesTheOstorlabServicesCheck() -> None:
     checks = doctor.DEFAULT_CHECKS
 
     assert ostorlab_services_check.check_ostorlab_services in checks
+
+
+def testDefaultChecks_always_includesTheDockerCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert docker_check.check_docker in checks
