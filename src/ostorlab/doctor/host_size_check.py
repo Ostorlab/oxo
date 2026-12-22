@@ -1,5 +1,7 @@
 """Doctor check of the CPUs and memory available to run the agents of a scan."""
 
+import math
+
 import psutil
 
 from ostorlab.doctor import check
@@ -10,6 +12,8 @@ RECOMMENDED_CPUS = 8
 RECOMMENDED_MEMORY_GIB = 32
 # The kernel and firmware keep part of the memory: a 32 GB machine reports about 31 GB.
 MEMORY_MARGIN = 0.9
+# Compared in whole GB, the number the client sees: 32 * 0.9 = 28.8, so 29 GB and more is OK.
+MIN_MEMORY_GIB = math.ceil(RECOMMENDED_MEMORY_GIB * MEMORY_MARGIN)
 _FIX = (
     f"Use a machine with at least {RECOMMENDED_CPUS} CPUs and {RECOMMENDED_MEMORY_GIB} GB of memory. "
     "Smaller machines work but run fewer agents at a time, so scans take longer."
@@ -35,7 +39,7 @@ def check_host_size(context: check.Context) -> check.CheckResult:
     details = []
     if cpus < RECOMMENDED_CPUS:
         details.append(f"{cpus} CPUs, {RECOMMENDED_CPUS} recommended.")
-    if memory < RECOMMENDED_MEMORY_GIB * GIB * MEMORY_MARGIN:
+    if memory_gib < MIN_MEMORY_GIB:
         details.append(
             f"{memory_gib} GB of memory, {RECOMMENDED_MEMORY_GIB} GB recommended."
         )
