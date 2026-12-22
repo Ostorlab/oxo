@@ -889,3 +889,19 @@ def testRunReachability_whenTheProxyCannotBeUsed_failsTheHttpCheckWithoutItsCred
     assert "proxyuser" not in str(checks[0]["error"])
     assert "proxysecret" not in str(checks[0]["error"])
     assert reachability_task.is_successful(result) is False
+
+
+def testRunReachability_whenTheCertificatesOfTheEnvironmentAreMissing_failsOnlyTheHttpCheck(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "https://127.0.0.1:1"}, targets=["127.0.0.1:1"]
+    )
+
+    http_check = result["platform"][0]["checks"][-1]
+    assert (http_check["check"], http_check["ok"]) == ("http", False)
+    assert str(http_check["error"]).startswith("FileNotFoundError: ")
+    assert result["targets"][0]["checks"][0]["ok"] is True
+    assert reachability_task.is_successful(result) is False

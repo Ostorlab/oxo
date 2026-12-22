@@ -150,8 +150,9 @@ def _check_http(url: str, is_platform: bool, proxy: str | None = None) -> Check:
         transport = httpx.HTTPTransport(
             verify=is_platform, trust_env=is_platform, proxy=proxy
         )
-    # An unknown proxy scheme raises ValueError, a SOCKS proxy without socksio ImportError.
-    except (ValueError, ImportError, httpx.InvalidURL) as e:
+    # An unknown proxy scheme raises ValueError, a SOCKS proxy without socksio ImportError, and an
+    # SSL_CERT_FILE that cannot be read OSError.
+    except (ValueError, ImportError, OSError, httpx.InvalidURL) as e:
         return _failed("http", started, _without_credentials(e), url=url)
     with httpx.Client(
         timeout=CHECK_TIMEOUT.total_seconds(), trust_env=False, transport=transport
