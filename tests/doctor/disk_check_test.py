@@ -54,7 +54,7 @@ def testCheckDisk_whenBelowMinimum_returnsErrorWithFix(
     assert result is not None
     assert result.status == check.Status.ERROR
     assert result.summary == "18 GB free of 500 GB in /var/lib/docker"
-    assert result.details == ["Scans need at least 30 GB free to download the agents."]
+    assert result.details == ["Scans need at least 90 GB free to download the agents."]
     assert result.fix == (
         "We recommend 250 GB for Docker images: free space on the disk holding /var/lib/docker, or grow it."
     )
@@ -64,13 +64,13 @@ def testCheckDisk_whenBelowRecommended_returnsWarning(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_docker_root(mocker)
-    _mock_free(mocker, free_gib=60)
+    _mock_free(mocker, free_gib=95)
 
     result = disk_check.check_disk(check.Context())
 
     assert result is not None
     assert result.status == check.Status.WARNING
-    assert result.summary == "60 GB free of 500 GB in /var/lib/docker"
+    assert result.summary == "95 GB free of 500 GB in /var/lib/docker"
     assert result.details == []
     assert result.fix == (
         "We recommend 250 GB for Docker images: free space on the disk holding /var/lib/docker, or grow it."
