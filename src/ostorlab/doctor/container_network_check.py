@@ -171,7 +171,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"✗ {name}: reachable from this machine, not from a container ({container_error})"
             )
         elif url in target_urls:
-            unreachable_targets.append(url)
+            if network.host_port(url) not in unreachable_targets:
+                unreachable_targets.append(network.host_port(url))
             details.append(
                 f"✗ {name}: not reachable from this machine either ({host_result.error})"
             )
@@ -213,7 +214,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             )
     if len(unreachable_targets) > 0:
         fixes.append(
-            f"Open access from this machine to {', '.join(network.host_port(url) for url in unreachable_targets)}."
+            f"Open access from this machine to {', '.join(unreachable_targets)}."
         )
     if len(invalid_targets) > 0:
         fixes.append(
