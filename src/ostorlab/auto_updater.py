@@ -39,6 +39,8 @@ class AutoUpdater:
 
     def get_available_update(self) -> str | None:
         """Return the latest ostorlab version (oxo tool) on PyPI when it is newer than the installed one, None otherwise."""
+        # Only this check says whether PyPI was reached: an earlier failure must not stick.
+        self.pypi_unreachable = False
         installed_version = self._get_installed_version()
         if installed_version is None:
             logger.debug("oxo package metadata not found, skipping the update.")
