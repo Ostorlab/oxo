@@ -34,6 +34,8 @@ class ScannerStateReporter:
         self.doctor_results: list[dict[str, Any]] | None = None
         # Results of the checks of the last scan started, sent with the machine results.
         self.scan_check_results: list[dict[str, Any]] | None = None
+        # Set once the platform refuses the check results, so they are not sent again.
+        self._check_results_refused = False
 
     @property
     def scanner_id(self) -> str:
@@ -41,6 +43,8 @@ class ScannerStateReporter:
         return self._scanner_id
 
     def _all_check_results(self) -> list[dict[str, Any]] | None:
+        if self._check_results_refused is True:
+            return None
         if self.doctor_results is None and self.scan_check_results is None:
             return None
         return (self.doctor_results or []) + (self.scan_check_results or [])
@@ -97,6 +101,7 @@ class ScannerStateReporter:
             _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
             # The state went through without them: stop sending them for the life of this scanner.
             self.doctor_results = None
+            self._check_results_refused = True
 
     def report(self) -> None:
         """Capture the current state of the scanner and persist it."""
