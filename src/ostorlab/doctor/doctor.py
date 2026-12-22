@@ -41,7 +41,8 @@ def run_checks(
                 results.append(result)
         # A broken check must not hide the results of the others.
         except Exception as e:
-            logger.exception("Doctor check %s crashed.", name)
+            # Debug only: the root logger writes to stdout, where a traceback would break the --json output.
+            logger.debug("Doctor check %s crashed.", name, exc_info=True)
             message = str(e)
             if len(message) == 0:
                 # e.g. AssertionError() or KeyError() carry no message.
