@@ -3,6 +3,7 @@
 import datetime
 import os
 import sys
+import time
 
 import pytest
 from pytest_mock import plugin
@@ -102,13 +103,23 @@ def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsAtTheTim
     assert result["duration_seconds"] < 10
 
 
-def testDrain_whenStreamIsClosed_returnsWithoutRaising() -> None:
-    read_end, write_end = os.pipe()
-    os.close(write_end)
-    stream = os.fdopen(read_end, "rb")
-    stream.close()
-    captured = bytearray()
+def testRunCommand_whenBackgroundChildClosesItsOutput_killsItWhenTheShellExits() -> (
+    None
+):
+    result = command_task.run_command(command="sleep 300 >/dev/null 2>&1 & echo $!")
 
-    command_task._drain(stream, 10, captured, deadline=float("inf"))
+    child_pid = int(result["stdout"])
+    with pytest.raises(ProcessLookupError):
+        for _ in range(50):
+            os.kill(child_pid, 0)
+            time.sleep(0.1)
 
-    assert captured == bytearray()
+
+def testRunCommand_whenOnlyStderrExceedsCap_truncatesStderrAndKeepsStdout() -> None:
+    result = command_task.run_command(
+        command="echo hi; head -c 100 /dev/zero | tr '\\0' a >&2", max_output_bytes=10
+    )
+
+    assert result["stdout"] == "hi\n"
+    assert result["stderr"] == "a" * 10
+    assert result["truncated"] is True
