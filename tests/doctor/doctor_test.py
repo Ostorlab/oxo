@@ -15,6 +15,7 @@ from ostorlab.doctor import doctor
 from ostorlab.doctor import host_size_check
 from ostorlab.doctor import logs_check
 from ostorlab.doctor import ostorlab_services_check
+from ostorlab.doctor import scanner_check
 
 
 def _ok(context: check.Context | None = None) -> check.CheckResult:
@@ -141,3 +142,9 @@ def testRunChecks_whenARealCheckCrashes_reportsItUnderItsDisplayNameWithTheReaso
 
     assert results[0].name == "Host size"
     assert results[0].summary == "could not run: KeyError 'MemTotal'"
+
+
+def testDefaultChecks_always_includesTheScannerCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert scanner_check.check_scanner in checks

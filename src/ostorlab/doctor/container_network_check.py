@@ -50,7 +50,8 @@ def _host_routes() -> list[ipaddress.IPv4Network]:
         address = socket.inet_ntoa(struct.pack("<L", int(destination, 16)))
         netmask = socket.inet_ntoa(struct.pack("<L", int(mask, 16)))
         route = ipaddress.IPv4Network(f"{address}/{netmask}", strict=False)
-        if route.prefixlen == 0:
+        # Several routes can reach the same network, e.g. two interfaces or metrics: list it once.
+        if route.prefixlen == 0 or route in routes:
             continue
         routes.append(route)
     return routes
