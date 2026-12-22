@@ -100,10 +100,12 @@ def run_command(
     cannot kill, nor for one that left that session and still holds the output open.
 
     Raises:
-        ScannerStoppedError: the stopped event was set before the end of the command, which is killed.
+        ScannerStoppedError: the stopped event was set before the end of the command, which is killed or never started.
     """
     if stopped is None:
         stopped = threading.Event()
+    if stopped.is_set() is True:
+        raise ScannerStoppedError("The scanner stopped before the command started.")
     started = time.monotonic()
     exit_code: int | None = None
     outputs = (bytearray(), bytearray())
