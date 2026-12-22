@@ -98,6 +98,19 @@ def testRunCommand_whenTheScannerStops_killsTheCommandAndRaises(
     assert _is_dead_or_zombie(int((tmp_path / "pid").read_text())) is True
 
 
+def testRunCommand_whenTheScannerAlreadyStopped_raisesWithoutStartingTheCommand(
+    tmp_path: pathlib.Path, mocker: plugin.MockerFixture
+) -> None:
+    popen = mocker.spy(subprocess, "Popen")
+    stopped = threading.Event()
+    stopped.set()
+
+    with pytest.raises(command_task.ScannerStoppedError):
+        command_task.run_command(command=f"touch {tmp_path}/started", stopped=stopped)
+
+    popen.assert_not_called()
+
+
 def testRunCommand_whenTheScannerHasNoUmask_createsFilesOnlyTheirOwnerCanWrite(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -186,25 +199,24 @@ def testRunCommand_whenWaitRaises_killsTheCommandBeforeRaising(
     mocker: plugin.MockerFixture,
 ) -> None:
     wait = subprocess.Popen.wait
-    calls: list[float | None] = []
+    waited: list[subprocess.Popen[bytes]] = []
 
     def _interrupted_wait(
         process: subprocess.Popen[bytes], timeout: float | None = None
     ) -> int:
-        calls.append(timeout)
-        if len(calls) == 1:
+        waited.append(process)
+        if len(waited) == 1:
             raise RuntimeError("interrupted")
         return wait(process, timeout)
 
     mocker.patch.object(
         subprocess.Popen, "wait", autospec=True, side_effect=_interrupted_wait
     )
-    started = time.monotonic()
 
     with pytest.raises(RuntimeError):
         command_task.run_command(command="sleep 30")
 
-    assert time.monotonic() - started < 5
+    assert waited[0].returncode == -signal.SIGKILL
 
 
 def testRunCommand_whenBackgroundChildClosesItsOutput_killsItWhenTheShellExits() -> (
