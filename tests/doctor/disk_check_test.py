@@ -83,8 +83,10 @@ def testCheckDisk_whenDockerRootUnreadable_returnsWarning(
     assert result is not None
     assert result.status == check.Status.WARNING
     assert result.summary == "could not read the free space of /var/lib/docker"
-    assert result.fix is not None and "df -h /var/lib/docker" in result.fix
-    assert "docker system df" not in result.fix
+    assert result.fix == (
+        "Check that the disk holding /var/lib/docker has at least 100 GB free: "
+        "df -h /var/lib/docker on the Docker host, or the disk image size in Docker Desktop settings."
+    )
 
 
 def testCheckDisk_whenDockerDoesNotAnswer_isLeftOut(
