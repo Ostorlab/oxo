@@ -50,6 +50,12 @@ def _has_scanner_id(cmdline: list[str], scanner_id: str) -> bool:
     return False
 
 
+_PYPI_FIX = (
+    "Allow HTTPS to pypi.org from this machine, or compare the oxo version by hand: "
+    "pip index versions ostorlab."
+)
+
+
 def check_scanner(context: check.Context) -> check.CheckResult:
     """Check that oxo is up to date and, with a scanner id, that the scanner is running."""
     version = _installed_version()
@@ -59,6 +65,10 @@ def check_scanner(context: check.Context) -> check.CheckResult:
 
     updater = auto_updater.AutoUpdater()
     latest = updater.get_available_update()
+    if latest is None and updater.pypi_unreachable is True:
+        status = check.Status.WARNING
+        details.append("could not check PyPI for a newer oxo version")
+        fixes.append(_PYPI_FIX)
     if latest is not None:
         status = check.Status.WARNING
         details.append(f"oxo {latest} is available, fixes made since are missing.")
