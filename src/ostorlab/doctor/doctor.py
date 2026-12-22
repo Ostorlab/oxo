@@ -63,8 +63,3 @@ def run_checks(
                 )
             )
     return results
-
-
-def has_errors(results: Sequence[check.CheckResult]) -> bool:
-    """Whether at least one check found a problem that blocks scans."""
-    return any(result.status == check.Status.ERROR for result in results)

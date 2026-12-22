@@ -149,7 +149,7 @@ def doctor(
 ) -> None:
     """Check that this machine can run scans, and show how to fix what is missing.
 
-    Exits with code 1 when a problem blocks scans.
+    It only reports: it always exits with code 0, whatever it finds.
     """
     saved = saved_credentials.load()
     if scanner_id is None and saved is not None:
@@ -200,5 +200,3 @@ def doctor(
                     style="yellow",
                 )
             )
-    if doctor_runner.has_errors(results) is True:
-        raise click.exceptions.Exit(1)
