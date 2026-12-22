@@ -478,3 +478,19 @@ def testInstallVersion_whenInstalledRequirementIsInvalid_installsWithoutExtras(
 
     assert installed is True
     assert run_mock.call_args.kwargs["args"][-1] == "ostorlab==2.26.0"
+
+
+def testGetAvailableUpdate_whenPyPiAnswersAgainAfterAFailure_clearsTheUnreachableFlag(
+    installed_version: None, httpx_mock: HTTPXMock
+) -> None:
+    httpx_mock.add_response(url=auto_updater.PYPI_PACKAGE_URL, status_code=503)
+    httpx_mock.add_response(
+        url=auto_updater.PYPI_PACKAGE_URL,
+        json={"releases": {"2.25.15": [{"requires_python": ">=3.9", "yanked": False}]}},
+    )
+    updater = auto_updater.AutoUpdater()
+    updater.get_available_update()
+
+    updater.get_available_update()
+
+    assert updater.pypi_unreachable is False
