@@ -3,9 +3,12 @@
 import datetime
 import errno
 import os
+import pathlib
 import signal
+import stat
 import subprocess
 import sys
+import threading
 import time
 
 import psutil
@@ -76,6 +79,34 @@ def testRunCommand_whenTheCommandCannotBeKilled_reportsTheTimeoutWithoutWaitingF
     assert result["exit_code"] is None
     assert result["stdout"] == "started\n"
     assert result["duration_seconds"] < 6
+
+
+def testRunCommand_whenTheScannerStops_killsTheCommandAndRaises(
+    tmp_path: pathlib.Path,
+) -> None:
+    stopped = threading.Event()
+    threading.Timer(0.5, stopped.set).start()
+    started = time.monotonic()
+
+    with pytest.raises(command_task.ScannerStoppedError):
+        command_task.run_command(
+            command=f"sleep 30 & echo $! > {tmp_path}/pid; wait", stopped=stopped
+        )
+
+    assert time.monotonic() - started < 10
+    assert _is_dead_or_zombie(int((tmp_path / "pid").read_text())) is True
+
+
+def testRunCommand_whenTheScannerHasNoUmask_createsFilesOnlyTheirOwnerCanWrite(
+    tmp_path: pathlib.Path,
+) -> None:
+    scanner_umask = os.umask(0)
+    try:
+        command_task.run_command(command=f"touch {tmp_path}/created")
+    finally:
+        os.umask(scanner_umask)
+
+    assert stat.S_IMODE((tmp_path / "created").stat().st_mode) == 0o644
 
 
 def testRunCommand_whenOutputExceedsCap_truncatesOutput() -> None:

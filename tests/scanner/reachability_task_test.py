@@ -794,6 +794,39 @@ def testCheckTarget_whenHostHasSeveralAddresses_triesThemInTheOrderOfTheResolver
     create_connection.assert_called_once_with(("10.0.0.9", 5432), timeout=mocker.ANY)
 
 
+def testCheckTarget_whenTheFirstAddressDoesNotAnswer_leavesTimeForTheOthers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        return_value=[
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 0, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 0)),
+        ],
+    )
+    mocker.patch.object(
+        reachability_task, "CHECK_TIMEOUT", datetime.timedelta(seconds=0.4)
+    )
+
+    def _connect(address: tuple[str, int], timeout: float) -> Any:
+        if address[0] == "2001:db8::1":
+            time.sleep(timeout)
+            raise TimeoutError("timed out")
+        return mocker.MagicMock()
+
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.create_connection",
+        side_effect=_connect,
+    )
+
+    result = reachability_task.check_target("db.example.com:5432")
+
+    assert [(check["check"], check["ok"]) for check in result["checks"]] == [
+        ("dns", True),
+        ("tcp", True),
+    ]
+
+
 def testRunReachability_whenNoPlatformEndpoint_isNotSuccessful(
     mocker: plugin.MockerFixture,
 ) -> None:
