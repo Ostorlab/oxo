@@ -38,12 +38,16 @@ def run_checks(
         # A broken check must not hide the results of the others.
         except Exception as e:
             logger.exception("Doctor check %s crashed.", name)
+            message = str(e)
+            if len(message) == 0:
+                # e.g. AssertionError() or KeyError() carry no message.
+                message = type(e).__name__
             results.append(
                 check.CheckResult(
                     name=name,
                     status=check.Status.ERROR,
                     summary="the check could not run",
-                    details=[str(e)],
+                    details=[message],
                 )
             )
     return results
