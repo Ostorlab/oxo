@@ -14,6 +14,7 @@ from ostorlab.assets import android_apk
 from ostorlab.assets import android_store
 from ostorlab.assets import api_schema as api_schema_asset
 from ostorlab.assets import asn
+from ostorlab.assets import asset
 from ostorlab.assets import domain_name
 from ostorlab.assets import file
 from ostorlab.assets import harmonyos_aab
@@ -28,11 +29,17 @@ from ostorlab.assets import ios_testflight
 from ostorlab.assets import ipv4
 from ostorlab.assets import ipv6
 from ostorlab.assets import link as link_asset
+from ostorlab.assets import linux_alpine
+from ostorlab.assets import linux_deb
+from ostorlab.assets import linux_elf
+from ostorlab.assets import linux_rpm
 from ostorlab.assets import multi_asset as multi_asset_asset
 from ostorlab.assets import repository as repository_asset
 from ostorlab.assets import repository_archive as repository_archive_asset
 from ostorlab.assets import risk as risk_asset
 from ostorlab.assets import ticket as ticket_asset
+from ostorlab.assets import windows_msi
+from ostorlab.assets import windows_pe
 from ostorlab.cli import agent_fetcher
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
@@ -77,6 +84,44 @@ def testExtractAssets_whenApkAsset_shouldReturnCorrectAsset(
     assert apk_asset.content == b"dummy_apk"
     assert apk_asset.path is None
     assert apk_asset.content_url is None
+
+
+@pytest.mark.parametrize(
+    ("typename", "asset_class"),
+    [
+        ("LinuxElfAssetType", linux_elf.LinuxElf),
+        ("LinuxDebAssetType", linux_deb.LinuxDeb),
+        ("LinuxRpmAssetType", linux_rpm.LinuxRpm),
+        ("LinuxAlpineAssetType", linux_alpine.LinuxAlpine),
+        ("WindowsPeAssetType", windows_pe.WindowsPe),
+        ("WindowsMsiAssetType", windows_msi.WindowsMsi),
+    ],
+)
+def testStartScan_whenBinaryAsset_shouldStartScanWithMatchingAsset(
+    mocker: plugin.MockerFixture, typename: str, asset_class: type[asset.Asset]
+) -> None:
+    """Ensure start_scan builds the matching binary asset from the reserved scan."""
+    reserved_scan = {
+        "id": 42,
+        "agentGroup": {
+            "key": "agentgroup/ostorlab/agent_group42",
+            "agents": [{"key": "agent/ostorlab/dummy"}],
+        },
+        "asset": {
+            "__typename": typename,
+            "path": "/tmp/binary",
+            "contentUrl": "https://example.com/binary",
+        },
+    }
+    runtime_mock = _setup_start_scan_mocks(mocker)
+
+    callbacks.start_scan(reserved_scan, mocker.MagicMock())
+
+    started_asset = runtime_mock.scan.call_args[1].get("assets")[0]
+    assert isinstance(started_asset, asset_class) is True
+    assert started_asset.path == "/tmp/binary"
+    assert started_asset.content_url == "https://example.com/binary"
+    assert started_asset.content is None
 
 
 def testStartScan_whenGcpCredentialProvided_forwardsItToLocalRuntime(
