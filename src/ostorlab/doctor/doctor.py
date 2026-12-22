@@ -9,6 +9,7 @@ from ostorlab.doctor import container_network_check
 from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import host_size_check
+from ostorlab.doctor import logs_check
 from ostorlab.doctor import ostorlab_services_check
 from ostorlab.doctor import scanner_check
 
@@ -22,6 +23,7 @@ DEFAULT_CHECKS: list[check.Check] = [
     host_size_check.check_host_size,
     ostorlab_services_check.check_ostorlab_services,
     container_network_check.check_container_network,
+    logs_check.check_logs,
 ]
 
 

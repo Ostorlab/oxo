@@ -1,0 +1,128 @@
+"""Doctor check that the scanner can send its logs to Ostorlab, so support can see what went wrong in a scan."""
+
+import concurrent.futures
+import json
+import socket
+from collections.abc import Callable
+from typing import Any
+from typing import cast
+
+import httpx
+
+from ostorlab.apis import scanner_config
+from ostorlab.apis.runners import authenticated_runner
+from ostorlab.apis.runners import runner as api_runner
+from ostorlab.doctor import check
+
+try:
+    from google.api_core import exceptions as google_api_exceptions
+    from google.auth import exceptions as google_auth_exceptions
+    from google.cloud import logging as gcp_logging
+    from google.oauth2 import service_account
+except ImportError:
+    _GCP_LOGGING_AVAILABLE = False
+else:
+    _GCP_LOGGING_AVAILABLE = True
+
+NAME = "Logs to Ostorlab"
+# The log name used by the scanner itself, so the test entry shows next to its logs.
+LOG_NAME = "python"
+WRITE_TIMEOUT_SECONDS = 30
+_IMPACT = "Ostorlab cannot see the logs of this scanner to help when a scan fails."
+
+
+def _logging_credential(context: check.Context) -> str | None:
+    response = authenticated_runner.AuthenticatedAPIRunner(
+        api_key=context.api_key, endpoint=context.api_url
+    ).execute(
+        scanner_config.ScannerConfigAPIRequest(scanner_id=str(context.scanner_id))
+    )
+    scanners = ((response.get("data") or {}).get("scanners") or {}).get(
+        "scanners"
+    ) or []
+    if len(scanners) == 0:
+        return None
+    credential = (scanners[0].get("config") or {}).get("loggingCredential")
+    return None if credential is None else str(credential)
+
+
+def _write_test_entry(credential: str, scanner_id: str) -> None:
+    credentials = cast(
+        Callable[[dict[str, Any]], object],
+        service_account.Credentials.from_service_account_info,
+    )(json.loads(credential))
+    client = gcp_logging.Client(credentials=credentials, _use_grpc=False)  # type: ignore[no-untyped-call]
+    client.logger(LOG_NAME).log_text(  # type: ignore[no-untyped-call]
+        f"oxo scanner doctor: test entry of scanner {scanner_id}.",
+        severity="INFO",
+        labels={"scanner_id": scanner_id, "hostname": socket.gethostname()},
+    )
+
+
+def check_logs(context: check.Context) -> check.CheckResult | None:
+    """Write one entry to Ostorlab's Cloud Logging with the scanner's logging credential.
+
+    Only applies to a scanner. Never blocks scans: a failure is a warning. The credential is never shown.
+    """
+    if context.scanner_id is None:
+        return None
+    if _GCP_LOGGING_AVAILABLE is False:
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.WARNING,
+            summary="Google Cloud Logging is not installed",
+            details=[_IMPACT],
+            fix='pip install -U "ostorlab[scanner]", then restart the scanner.',
+        )
+    try:
+        credential = _logging_credential(context)
+    # The Account check reports why the scanner configuration cannot be read.
+    except (api_runner.Error, httpx.HTTPError, ValueError):
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.WARNING,
+            summary="could not read the logging credential of the scanner",
+            details=[_IMPACT],
+            fix="Fix the Account check first.",
+        )
+    if credential is None:
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.WARNING,
+            summary="the platform gave no logging credential for this scanner",
+            details=[_IMPACT],
+            fix="Contact Ostorlab support with the scanner identifier.",
+        )
+
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        executor.submit(_write_test_entry, credential, context.scanner_id).result(
+            timeout=WRITE_TIMEOUT_SECONDS
+        )
+    except concurrent.futures.TimeoutError:
+        return _write_failed("TimeoutError")
+    except (
+        ValueError,
+        google_auth_exceptions.GoogleAuthError,
+        google_api_exceptions.GoogleAPIError,
+        OSError,
+    ) as e:
+        return _write_failed(type(e).__name__)
+    finally:
+        # A blocked network can keep the write hanging: do not wait for it.
+        executor.shutdown(wait=False)
+    return check.CheckResult(
+        name=NAME,
+        status=check.Status.OK,
+        summary="test entry sent to Ostorlab",
+    )
+
+
+def _write_failed(error_name: str) -> check.CheckResult:
+    return check.CheckResult(
+        name=NAME,
+        status=check.Status.WARNING,
+        summary="could not send logs to Ostorlab",
+        details=[_IMPACT, error_name],
+        fix="Allow HTTPS to logging.googleapis.com and oauth2.googleapis.com from this machine.",
+    )
