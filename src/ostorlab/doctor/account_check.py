@@ -9,10 +9,21 @@ from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import check
 
 NAME = "Account"
+_MAX_DETAIL_LENGTH = 300
 _KEY_FIX = (
     "Use an API key of an administrator of the organization that owns the scanner: "
     "ostorlab --api-key=<key> scanner --scanner-id=<id>."
 )
+
+
+def _error_detail(error: Exception) -> str:
+    """The GraphQL error or the HTTP status, never a whole error page."""
+    message = str(error)
+    if isinstance(error, ValueError) is True or len(message) == 0:
+        return type(error).__name__
+    if message.startswith("Response status code is ") is True:
+        return message.partition(":")[0]
+    return message[:_MAX_DETAIL_LENGTH]
 
 
 def check_account(context: check.Context) -> check.CheckResult | None:
@@ -50,8 +61,8 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             name=NAME,
             status=check.Status.ERROR,
             summary="could not read the scanner configuration",
-            details=[type(e).__name__],
-            fix="Check the Ostorlab services check, then run the doctor again.",
+            details=[_error_detail(e)],
+            fix="Check the scanner identifier and the Ostorlab services check, then run the doctor again.",
         )
 
     scanners = ((response.get("data") or {}).get("scanners") or {}).get(
