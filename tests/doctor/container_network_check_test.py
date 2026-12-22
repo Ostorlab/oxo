@@ -43,6 +43,7 @@ def _mock_probes(
     mocker.patch(f"{_MODULE}.network.probe_from_container", side_effect=from_container)
     mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
     mocker.patch(f"{_MODULE}._overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._in_container", return_value=False)
 
 
 def testCheckContainerNetwork_whenAllReachable_returnsOk(
@@ -252,3 +253,49 @@ def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
     assert f"✗ Target {target}: not a URL" in result.details
     assert result.fix is not None
     assert "None:" not in result.fix
+
+
+def testCheckContainerNetwork_whenRunInTheOxoImage_skipsTheOverlaps(
+    mocker: plugin.MockerFixture,
+) -> None:
+    in_container = container_network_check._in_container
+    _mock_probes(mocker)
+    mocker.patch(f"{_MODULE}._in_container", new=in_container)
+    mocker.patch.dict(f"{_MODULE}.os.environ", {"OXO_DOCKER_IMAGE": "true"})
+    overlaps = mocker.patch(f"{_MODULE}._overlaps")
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.OK
+    overlaps.assert_not_called()
+    assert (
+        "Overlaps with the machine's networks not checked: the doctor runs in a container and sees only "
+        "the container's routes." in result.details
+    )
+
+
+def testCheckContainerNetwork_whenTheMachineGetsThroughOnlyByIgnoringTheCertificate_returnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET})
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(
+            url=url,
+            reachable=False,
+            error="the certificate is not trusted",
+            tls_intercepted=True,
+        ),
+    )
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.status == check.Status.ERROR
+    assert (
+        f"✗ Target {TARGET}: reachable from this machine, not from a container "
+        "(the connection times out)" in result.details
+    )
+    assert result.fix is not None
+    assert "blocks container traffic to intranet.example.com:443" in result.fix
