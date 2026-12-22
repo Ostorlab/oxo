@@ -14,10 +14,15 @@ GIB = 1024**3
 MIN_FREE_GIB = 30
 # Below this, the images of a large scan may not fit next to the ones already downloaded.
 RECOMMENDED_FREE_GIB = 100
-_FIX = (
-    "Free space with docker system prune (removes unused images and stopped containers), "
-    "or grow the disk. 250 GB is recommended for a scanner."
-)
+# Space a scanner should have where Docker stores its images.
+SCANNER_DISK_GIB = 250
+
+
+def _fix(root_dir: str, free_gib: int, needed_gib: int) -> str:
+    return (
+        f"Free {needed_gib - free_gib} GB on the disk holding {root_dir}, or grow it. "
+        f"A scanner should have {SCANNER_DISK_GIB} GB for Docker images."
+    )
 
 
 def _docker_root_dir() -> str | None:
@@ -65,7 +70,7 @@ def check_disk(context: check.Context) -> check.CheckResult:
             details=[
                 f"Scans need at least {MIN_FREE_GIB} GB free to download the agents."
             ],
-            fix=_FIX,
+            fix=_fix(root_dir, free_gib, MIN_FREE_GIB),
         )
     if free_gib < RECOMMENDED_FREE_GIB:
         return check.CheckResult(
@@ -73,6 +78,6 @@ def check_disk(context: check.Context) -> check.CheckResult:
             status=check.Status.WARNING,
             summary=summary,
             details=[f"Large scans may need up to {RECOMMENDED_FREE_GIB} GB free."],
-            fix=_FIX,
+            fix=_fix(root_dir, free_gib, RECOMMENDED_FREE_GIB),
         )
     return check.CheckResult(name=NAME, status=check.Status.OK, summary=summary)
