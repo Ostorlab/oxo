@@ -54,7 +54,7 @@ def testCheckDocker_whenSwarmManagerActive_returnsOk(
 def testCheckDocker_whenDockerNotInstalled_returnsErrorWithInstallFix(
     mocker: plugin.MockerFixture,
 ) -> None:
-    _mock_requirements(mocker)
+    _mock_requirements(mocker, working=False)
     mocker.patch("ostorlab.doctor.docker_check.shutil.which", return_value=None)
 
     result = docker_check.check_docker(check.Context())
@@ -186,3 +186,21 @@ def testCheckDocker_whenSwarmInError_returnsErrorWithTheSwarmError(
     assert result.status == check.Status.ERROR
     assert result.summary == "Docker 27.3.1, swarm is in the error state"
     assert "manager unreachable" in result.details
+
+
+def testCheckDocker_whenNoDockerCliButSocketMounted_returnsOk(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    mocker.patch("ostorlab.doctor.docker_check.shutil.which", return_value=None)
+    _mock_info(
+        mocker,
+        {
+            "ServerVersion": "27.3.1",
+            "Swarm": {"LocalNodeState": "active", "ControlAvailable": True},
+        },
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
