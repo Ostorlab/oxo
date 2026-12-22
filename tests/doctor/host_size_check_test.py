@@ -109,3 +109,25 @@ def testCheckHostSize_whenJustBelowTheMargin_showsTheTruncatedMemory(
 
     assert result.status == check.Status.WARNING
     assert result.details == ["28 GB of memory, 32 GB recommended."]
+
+
+@pytest.mark.parametrize("memory_gib", [28.7, 28.9])
+def testCheckHostSize_whenTheShownMemoryIs28Gb_alwaysWarns(
+    mocker: plugin.MockerFixture, memory_gib: float
+) -> None:
+    _mock_host(mocker, cpus=8, memory_gib=memory_gib)
+
+    result = host_size_check.check_host_size(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.summary == "8 CPUs, 28 GB of memory"
+
+
+def testCheckHostSize_whenTheShownMemoryIs29Gb_returnsOk(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_host(mocker, cpus=8, memory_gib=29.0)
+
+    result = host_size_check.check_host_size(check.Context())
+
+    assert result.status == check.Status.OK
