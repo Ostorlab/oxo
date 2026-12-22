@@ -5,6 +5,7 @@ import logging
 
 import pytest
 
+from ostorlab.doctor import account_check
 from ostorlab.doctor import check
 from ostorlab.doctor import container_network_check
 from ostorlab.doctor import disk_check
@@ -108,3 +109,9 @@ def testDefaultChecks_always_includesTheContainerNetworkCheck() -> None:
     checks = doctor.DEFAULT_CHECKS
 
     assert container_network_check.check_container_network in checks
+
+
+def testDefaultChecks_always_includesTheAccountCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert account_check.check_account in checks
