@@ -1,7 +1,9 @@
 """Unit tests for the Docker doctor check."""
 
+import datetime
 from typing import Any
 
+import pytest
 from docker import errors
 from pytest_mock import plugin
 
@@ -235,17 +237,40 @@ _ACTIVE_SWARM = {
 }
 
 
-def _service(mocker: plugin.MockerFixture, name: str, universe: str, state: str) -> Any:
+# Older than docker_check.RECENT, whatever the date the tests run on.
+_LONG_AGO = (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)).strftime(
+    "%Y-%m-%dT%H:%M:%S.123456789Z"
+)
+
+
+def _service(
+    mocker: plugin.MockerFixture,
+    name: str,
+    universe: str,
+    state: str,
+    network: str | None = None,
+    created: str = _LONG_AGO,
+) -> Any:
     service = mocker.MagicMock()
     service.name = name
-    service.attrs = {"Spec": {"Labels": {"ostorlab.universe": universe}}}
+    spec: dict[str, Any] = {"Labels": {"ostorlab.universe": universe}}
+    if network is not None:
+        spec["TaskTemplate"] = {"Networks": [{"Target": network}]}
+    service.attrs = {"Spec": spec, "CreatedAt": created}
     service.tasks.return_value = [{"Status": {"State": state}}]
     return service
 
 
-def _network(mocker: plugin.MockerFixture, name: str) -> Any:
+def _network(
+    mocker: plugin.MockerFixture,
+    name: str,
+    containers: dict[str, Any] | None = None,
+    created: str = _LONG_AGO,
+) -> Any:
     network = mocker.MagicMock()
     network.name = name
+    network.id = f"id-{name}"
+    network.attrs = {"Created": created, "Containers": containers or {}}
     return network
 
 
@@ -332,3 +357,114 @@ def testCheckDocker_whenListingServicesFails_skipsTheLeftovers(
     result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.OK
+
+
+def testCheckDocker_whenARunningScanUsesTheNetworkUnderAnotherLabel_doesNotReportIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    agent = _service(
+        mocker,
+        "agent_nuclei",
+        "other",
+        "running",
+        network="id-ostorlab_local_network_468",
+    )
+    agent.attrs["Spec"]["Labels"] = {}
+    _mock_swarm(mocker, [agent], [_network(mocker, "ostorlab_local_network_468")])
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
+
+
+def testCheckDocker_whenContainersAreAttachedToTheNetwork_doesNotReportIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    _mock_swarm(
+        mocker,
+        [],
+        [
+            _network(
+                mocker,
+                "ostorlab_local_network_469",
+                containers={"c1": {"Name": "agent"}},
+            )
+        ],
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
+
+
+def testCheckDocker_whenTheScanWasCreatedRecently_doesNotReportIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.000000000Z")
+    _mock_requirements(mocker)
+    _mock_swarm(
+        mocker,
+        [_service(mocker, "mq_470", "470", "complete", created=now)],
+        [_network(mocker, "ostorlab_local_network_470", created=now)],
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
+
+
+@pytest.mark.parametrize("created", [None, "", "yesterday"])
+def testIsRecent_whenTheCreationTimeIsUnknown_treatsItAsRecent(
+    created: str | None,
+) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+
+    result = docker_check._is_recent(created, now)
+
+    assert result is True
+
+
+def testIsRecent_withAnOffset_comparesInUtc() -> None:
+    # 12:30+02:00 is 10:30 UTC, two and a half hours before: not recent. Read as UTC it would be.
+    now = datetime.datetime(2026, 1, 1, 13, 0, tzinfo=datetime.UTC)
+
+    result = docker_check._is_recent("2026-01-01T12:30:00.123456789+02:00", now)
+
+    assert result is False
+
+
+def testCheckDocker_whenARunningServiceNamesTheNetwork_doesNotReportIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    agent = _service(
+        mocker, "agent_nuclei", "other", "running", network="ostorlab_local_network_471"
+    )
+    agent.attrs["Spec"]["Labels"] = {}
+    _mock_swarm(mocker, [agent], [_network(mocker, "ostorlab_local_network_471")])
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
+
+
+def testCheckDocker_whenAServiceIsRemovedWhileListed_stillReportsTheOtherLeftovers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    removed = _service(mocker, "mq_50", "50", "running")
+    removed.tasks.side_effect = errors.NotFound("service not found")
+    _mock_swarm(
+        mocker,
+        [removed, _service(mocker, "mq_40", "40", "failed")],
+        [_network(mocker, "ostorlab_local_network_40")],
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None
+    assert "docker service rm mq_40" in result.fix
+    assert "mq_50" not in result.fix

@@ -1,7 +1,10 @@
 """Doctor check of the Docker engine used to run the scan agents."""
 
 import contextlib
+import datetime
+import re
 import shutil
+from typing import Any
 
 import docker
 from docker import errors
@@ -12,6 +15,8 @@ from ostorlab.runtimes.local import runtime as local_runtime
 
 NAME = "Docker"
 UNIVERSE_LABEL = "ostorlab.universe"
+# A scan resource created less than this ago may belong to a scan that is still starting.
+RECENT = datetime.timedelta(hours=2)
 # A task in one of these states belongs to a scan that runs or is starting, e.g. still pulling its images.
 _ALIVE_TASK_STATES = {
     "new",
@@ -33,17 +38,31 @@ def _leftovers(client: docker.DockerClient) -> tuple[list[str], list[str]]:
         The names of the services of the scans with no running task, and the scan networks with nothing running.
         Both are empty when Docker cannot list them.
     """
+    now = datetime.datetime.now(datetime.UTC)
     try:
         services_by_universe: dict[str, list[str]] = {}
         alive_universes = set()
-        for service in client.services.list(filters={"label": UNIVERSE_LABEL}):
-            labels = (service.attrs.get("Spec") or {}).get("Labels") or {}
+        # Networks that a service with a live task uses, whatever its labels: by ID or by name.
+        used_networks = set()
+        for service in client.services.list():
+            spec = service.attrs.get("Spec") or {}
+            labels = spec.get("Labels") or {}
+            alive = _is_alive(service, now)
+            if alive is True:
+                for attachment in (spec.get("TaskTemplate") or {}).get(
+                    "Networks"
+                ) or []:
+                    used_networks.add(str(attachment.get("Target")))
+            if UNIVERSE_LABEL not in labels:
+                continue
             universe = str(labels.get(UNIVERSE_LABEL))
             services_by_universe.setdefault(universe, []).append(str(service.name))
-            for task in service.tasks():  # type: ignore[no-untyped-call]
-                if (task.get("Status") or {}).get("State") in _ALIVE_TASK_STATES:
-                    alive_universes.add(universe)
-        networks = client.networks.list(names=[local_runtime.NETWORK_PREFIX])
+            if alive is True:
+                alive_universes.add(universe)
+        # greedy: with the containers attached to each network.
+        networks = client.networks.list(
+            names=[local_runtime.NETWORK_PREFIX], greedy=True
+        )
     except errors.DockerException:
         return [], []
     dead_services = [
@@ -58,8 +77,41 @@ def _leftovers(client: docker.DockerClient) -> tuple[list[str], list[str]]:
         for network in networks
         if str(network.name).startswith(prefix) is True
         and str(network.name)[len(prefix) :] not in alive_universes
+        and str(network.id) not in used_networks
+        and str(network.name) not in used_networks
+        and len(network.attrs.get("Containers") or {}) == 0
+        and _is_recent(network.attrs.get("Created"), now) is False
     ]
     return dead_services, orphan_networks
+
+
+def _is_alive(service: Any, now: datetime.datetime) -> bool:
+    """Whether a service may belong to a running scan. True when its tasks cannot be read, e.g. it was just
+    removed: better miss a leftover than report a running scan."""
+    if _is_recent(service.attrs.get("CreatedAt"), now) is True:
+        return True
+    try:
+        tasks = service.tasks()
+    except errors.DockerException:
+        return True
+    return any(
+        (task.get("Status") or {}).get("State") in _ALIVE_TASK_STATES for task in tasks
+    )
+
+
+def _is_recent(created: Any, now: datetime.datetime) -> bool:
+    """Whether Docker created it in the last hours, e.g. a scan still pulling its images. True when unknown."""
+    match = re.match(
+        r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$",
+        str(created),
+    )
+    if match is None:
+        return True
+    zone = match.group(2) or "Z"
+    created_at = datetime.datetime.fromisoformat(
+        match.group(1) + ("+00:00" if zone == "Z" else zone)
+    )
+    return now - created_at < RECENT
 
 
 def _leftovers_fix(dead_services: list[str], orphan_networks: list[str]) -> str:
