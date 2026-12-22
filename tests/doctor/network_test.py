@@ -194,7 +194,7 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
     result = network.probe_from_host("https://api.example.com/graphql")
 
     assert result.reachable is False
-    assert result.error == "connection refused"
+    assert result.error == "the connection is refused"
     assert result.tls_intercepted is False
 
 

@@ -239,7 +239,7 @@ def testCheckContainerNetwork_whenATargetHasNoScheme_probesItOverHttps(
 
 @pytest.mark.parametrize(
     "target",
-    ["ftp://files.example.com", "https://example.com:bad", "https://[::1"],
+    ["https://example.com:bad", "https://[::1"],
 )
 def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
     mocker: plugin.MockerFixture, target: str

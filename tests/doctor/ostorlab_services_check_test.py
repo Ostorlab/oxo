@@ -165,7 +165,7 @@ def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
     result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "1 Ostorlab service not reachable"
+    assert result.summary == "1 Ostorlab service not reachable: refused"
     assert result.fix is not None
     assert "bus.example.com:30222, api.osv.dev:443" in result.fix
 
@@ -309,7 +309,9 @@ def testCheckOstorlabServices_whenTwoBlockedEndpointsShareAHost_namesItOnceInThe
 
     assert result.fix is not None
     assert "Allow outbound traffic to 127.0.0.1:8443. " in result.fix
-    assert result.summary == "2 Ostorlab services not reachable"
+    assert (
+        result.summary == "2 Ostorlab services not reachable: the connection is refused"
+    )
 
 
 @pytest.mark.parametrize(
