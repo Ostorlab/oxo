@@ -43,6 +43,12 @@ def testScanUpdateStateAPIRequest_whenFullDetails_queryContainsAssetAndAgentGrou
     )
     assert "... on AndroidApkAssetType" in api_request.query
     assert "... on IosIpaAssetType" in api_request.query
+    assert "... on LinuxElfAssetType { path contentUrl }" in api_request.query
+    assert "... on LinuxDebAssetType { path contentUrl }" in api_request.query
+    assert "... on LinuxRpmAssetType { path contentUrl }" in api_request.query
+    assert "... on LinuxAlpineAssetType { path contentUrl }" in api_request.query
+    assert "... on WindowsPeAssetType { path contentUrl }" in api_request.query
+    assert "... on WindowsMsiAssetType { path contentUrl }" in api_request.query
 
 
 def testScanUpdateStateAPIRequest_whenFullDetails_queryContainsReferenceScanId() -> (
