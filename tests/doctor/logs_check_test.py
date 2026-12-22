@@ -79,6 +79,9 @@ def testCheckLogs_whenTheWriteIsRefused_returnsWarningWithoutLeakingTheCredentia
     assert result.status == check.Status.WARNING
     assert result.summary == "could not send logs to Ostorlab"
     assert "RefreshError" in result.details
+    assert (
+        result.fix is not None and "credential of this scanner is refused" in result.fix
+    )
     assert "secret" not in str(result.to_dict())
 
 
@@ -170,3 +173,55 @@ def testCheckLogs_whenGoogleCloudLoggingIsMissing_givesTheMatchingExtra(
     assert result is not None
     assert result.fix is not None
     assert 'pip install -U "ostorlab[google-cloud-logging]"' in result.fix
+
+
+def testCheckLogs_whenLoggingIsBlocked_asksToAllowHttps(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_credential(mocker, _CREDENTIAL)
+    _, client = _mock_gcp(mocker)
+    client.return_value.logger.return_value.log_text.side_effect = (
+        google_auth_exceptions.TransportError("connection refused")  # type: ignore[no-untyped-call]
+    )
+
+    result = logs_check.check_logs(CONTEXT)
+
+    assert result is not None
+    assert result.fix == (
+        "Allow HTTPS to logging.googleapis.com and oauth2.googleapis.com from this machine."
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"data": ["blocked"]},
+        {"data": {"scanners": {"scanners": "blocked"}}},
+        {"data": {"scanners": {"scanners": [{"config": "blocked"}]}}},
+    ],
+)
+def testCheckLogs_whenTheAnswerIsNotAGraphqlAnswer_returnsWarning(
+    mocker: plugin.MockerFixture, answer: Any
+) -> None:
+    mocker.patch(_RUNNER).return_value.execute.return_value = answer
+
+    result = logs_check.check_logs(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.fix == "Fix the Account check first."
+
+
+def testCheckLogs_whenTheTokenFileIsCorrupt_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.logs_check.configuration_manager.ConfigurationManager",
+        side_effect=ValueError("Expecting value: line 1 column 1 (char 0)"),
+    )
+
+    result = logs_check.check_logs(check.Context(scanner_id="scanner-uuid"))
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.fix == "Fix the Account check first."

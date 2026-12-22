@@ -78,15 +78,25 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
             details=[_IMPACT],
             fix='pip install -U "ostorlab[google-cloud-logging]", then restart the scanner.',
         )
-    if (
-        context.api_key is None
-        and configuration_manager.ConfigurationManager().authorization_token is None
-    ):
-        return _no_credential_read()
     try:
+        # A corrupt token file raises a ValueError here.
+        if (
+            context.api_key is None
+            and configuration_manager.ConfigurationManager().authorization_token is None
+        ):
+            return _no_credential_read()
         credential = _logging_credential(context)
-    # The Account check reports why the scanner configuration cannot be read.
-    except (api_runner.Error, httpx.HTTPError, ValueError):
+    # The Account check reports why the scanner configuration cannot be read. AttributeError, TypeError and
+    # IndexError: an answer that is not a GraphQL answer, e.g. from a proxy.
+    except (
+        api_runner.Error,
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        ValueError,
+        AttributeError,
+        TypeError,
+        IndexError,
+    ):
         return _no_credential_read()
     if credential is None:
         return check.CheckResult(
@@ -111,7 +121,7 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
     writer.start()
     writer.join(timeout=WRITE_TIMEOUT_SECONDS)
     if writer.is_alive() is True:
-        return _write_failed("TimeoutError")
+        return _write_failed(TimeoutError())
     if len(errors) > 0:
         if isinstance(
             errors[0],
@@ -122,7 +132,7 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
                 OSError,
             ),
         ):
-            return _write_failed(type(errors[0]).__name__)
+            return _write_failed(errors[0])
         raise errors[0]
     return check.CheckResult(
         name=NAME,
@@ -141,11 +151,22 @@ def _no_credential_read() -> check.CheckResult:
     )
 
 
-def _write_failed(error_name: str) -> check.CheckResult:
+def _write_failed(error: Exception) -> check.CheckResult:
+    # A refused or unreadable credential is not a network problem. TransportError is a GoogleAuthError raised
+    # when oauth2.googleapis.com cannot be reached.
+    credential_refused = isinstance(
+        error, google_auth_exceptions.TransportError
+    ) is False and isinstance(
+        error, (ValueError, google_auth_exceptions.GoogleAuthError)
+    )
+    if credential_refused is True:
+        fix = "The logging credential of this scanner is refused: contact Ostorlab support with the scanner identifier."
+    else:
+        fix = "Allow HTTPS to logging.googleapis.com and oauth2.googleapis.com from this machine."
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
         summary="could not send logs to Ostorlab",
-        details=[_IMPACT, error_name],
-        fix="Allow HTTPS to logging.googleapis.com and oauth2.googleapis.com from this machine.",
+        details=[_IMPACT, type(error).__name__],
+        fix=fix,
     )
