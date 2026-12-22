@@ -187,6 +187,10 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
             "Response status code is 502",
         ),
         (json.JSONDecodeError("Expecting value", "<html>", 0), "JSONDecodeError"),
+        (
+            ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
+            "Unknown scheme for proxy URL URL('ftp://proxy:3128')",
+        ),
     ],
 )
 def testCheckAccount_whenTheConfigCannotBeRead_showsTheReason(
@@ -198,3 +202,12 @@ def testCheckAccount_whenTheConfigCannotBeRead_showsTheReason(
 
     assert result is not None
     assert result.details == [detail]
+
+
+def testCheckAccount_always_usesAShortApiTimeout(mocker: plugin.MockerFixture) -> None:
+    runner = mocker.patch(_RUNNER)
+    runner.return_value.execute.side_effect = httpx.ConnectTimeout("timed out")
+
+    account_check.check_account(CONTEXT)
+
+    assert runner.call_args.kwargs["timeout"] == account_check.API_TIMEOUT_SECONDS
