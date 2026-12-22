@@ -110,10 +110,11 @@ def testCheckTarget_whenBareHost_checksPorts80And443WithHttpOnOpenPorts(
     assert checks[3]["url"] == "https://10.0.0.1"
 
 
-def testCheckTarget_whenDnsFails_reportsTheError(
+def testCheckTarget_whenDnsFails_failsEveryCheckOfTheUrlWithoutARequest(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_network(mocker)
+    client = _mock_client(mocker)
     mocker.patch(
         "ostorlab.scanner.reachability_task.socket.getaddrinfo",
         side_effect=socket.gaierror("Name or service not known"),
@@ -121,8 +122,33 @@ def testCheckTarget_whenDnsFails_reportsTheError(
 
     result = reachability_task.check_target("https://unknown.invalid")
 
-    assert result["checks"][0]["ok"] is False
-    assert "Name or service not known" in str(result["checks"][0]["error"])
+    assert [
+        (check["check"], check["ok"], check["error"]) for check in result["checks"]
+    ] == [
+        ("dns", False, "gaierror: Name or service not known"),
+        ("tcp", False, "gaierror: Name or service not known"),
+        ("http", False, "gaierror: Name or service not known"),
+    ]
+    client.stream.assert_not_called()
+
+
+def testCheckTarget_whenThePortOfTheUrlIsClosed_failsTheHttpCheckWithoutARequest(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker, closed=(("93.184.215.14", 8443),))
+    client = _mock_client(mocker)
+
+    result = reachability_task.check_target("https://example.com:8443/login")
+
+    assert [
+        (check["check"], check["ok"], check["error"]) for check in result["checks"]
+    ] == [
+        ("dns", True, None),
+        ("tcp", False, "ConnectionRefusedError: Connection refused"),
+        ("http", False, "ConnectionRefusedError: Connection refused"),
+    ]
+    assert result["checks"][2]["url"] == "https://example.com:8443/login"
+    client.stream.assert_not_called()
 
 
 def testRunReachability_whenPlatformReachable_succeedsEvenIfTargetsFail(
@@ -884,7 +910,7 @@ def testRunReachability_whenNoPlatformEndpoint_isNotSuccessful(
 
 
 def testCheckTarget_whenTheRequestThreadCannotStart_closesTheClient(
-    mocker: plugin.MockerFixture,
+    mocker: plugin.MockerFixture, self_signed_url: str
 ) -> None:
     clients: list[httpx.Client] = []
     client_class = httpx.Client
@@ -904,7 +930,7 @@ def testCheckTarget_whenTheRequestThreadCannotStart_closesTheClient(
     mocker.patch.object(threading.Thread, "start", _start)
 
     with pytest.raises(RuntimeError, match="can't start new thread"):
-        reachability_task.check_target("http://127.0.0.1:1")
+        reachability_task.check_target(self_signed_url)
 
     assert len(clients) == 1
     assert clients[0].is_closed is True
@@ -936,12 +962,12 @@ def testRunReachability_whenTheProxyCannotBeUsed_failsTheHttpCheckWithoutItsCred
 
 
 def testRunReachability_whenTheCertificatesOfTheEnvironmentAreMissing_failsOnlyTheHttpCheck(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, self_signed_url: str
 ) -> None:
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
 
     result = reachability_task.run_reachability(
-        platform_endpoints={"api": "https://127.0.0.1:1"}, targets=["127.0.0.1:1"]
+        platform_endpoints={"api": self_signed_url}, targets=["127.0.0.1:1"]
     )
 
     http_check = result["platform"][0]["checks"][-1]

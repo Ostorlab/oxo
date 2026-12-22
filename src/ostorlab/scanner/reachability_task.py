@@ -242,18 +242,22 @@ def _check_url(url: str, is_platform: bool) -> list[Check]:
         return [_port_out_of_range(port)]
     # Scans connect to their targets directly, so only the platform goes through the environment proxy.
     proxy = _proxy_url(parsed.scheme, host, port) if is_platform is True else None
-    checks = []
+    checks: list[Check] = []
     # Behind a proxy the scanner may neither resolve nor connect to the platform itself, and never has to.
     if proxy is None:
         dns_check = _check_dns(host)
         checks.append(dns_check)
         if port is not None:
             checks.append(_check_tcp(dns_check, port))
-    if parsed.scheme in DEFAULT_PORTS:
-        checks.append(_check_http(url, is_platform=is_platform, proxy=proxy))
-    else:
+    if parsed.scheme not in DEFAULT_PORTS:
         unsupported = ValueError(f"Unsupported scheme {parsed.scheme!r}.")
         checks.append(_failed("http", time.monotonic(), unsupported, url=url))
+    elif len(checks) > 0 and checks[-1]["ok"] is False:
+        # A request would resolve the host and connect to it again.
+        error = checks[-1]["error"] or "Not connected."
+        checks.append(_failed("http", time.monotonic(), error, url=url))
+    else:
+        checks.append(_check_http(url, is_platform=is_platform, proxy=proxy))
     return checks
 
 
