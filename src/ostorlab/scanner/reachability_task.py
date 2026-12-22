@@ -27,6 +27,7 @@ CHECK_TIMEOUT = datetime.timedelta(seconds=10)
 # deadline well under the 15 minutes after which the platform fails a running task.
 MAX_CONCURRENT_CHECKS = 20
 TASK_TIMEOUT = datetime.timedelta(minutes=5)
+STOP_POLL = datetime.timedelta(milliseconds=500)
 DEFAULT_PORTS = {"http": 80, "https": 443}
 MAX_PORT = 65535
 # `10.0.0.5:5432` or `[fd00::5]:5432`. A bare IPv6 address, which has several colons, does not match.
@@ -318,9 +319,9 @@ def check_endpoint(name: str, url: str) -> EndpointResult:
 
 
 def _run_checks(
-    pending: queue.SimpleQueue[PendingCheck], stopped: threading.Event
+    pending: queue.SimpleQueue[PendingCheck], ended: threading.Event
 ) -> None:
-    while stopped.is_set() is False:
+    while ended.is_set() is False:
         try:
             future, check = pending.get_nowait()
         except queue.Empty:
@@ -329,11 +330,27 @@ def _run_checks(
             future.set_result(check())
         # Runs in its own thread: the error is raised again where the result is read.
         except Exception as e:  # noqa: BLE001
-            stopped.set()
+            ended.set()
             future.set_exception(e)
 
 
-def _not_checked(started: float) -> list[Check]:
+def _wait(
+    results: list[futures.Future[Any]], deadline: float, stopped: threading.Event
+) -> None:
+    """Wait for all the results, or until one raised, the deadline passed or the scanner stopped."""
+    while stopped.is_set() is False and (remaining := deadline - time.monotonic()) > 0:
+        done, not_done = futures.wait(
+            results,
+            timeout=min(remaining, STOP_POLL.total_seconds()),
+            return_when=futures.FIRST_EXCEPTION,
+        )
+        if len(not_done) == 0 or any(result.exception() is not None for result in done):
+            return
+
+
+def _not_checked(started: float, stopped: threading.Event) -> list[Check]:
+    if stopped.is_set() is True:
+        return [_failed("dns", started, "Not checked: the scanner stopped.")]
     error = TimeoutError(
         f"Not checked within the {TASK_TIMEOUT.total_seconds():.0f} seconds allowed for the task."
     )
@@ -349,12 +366,16 @@ def _finished_or(
 
 
 def run_reachability(
-    platform_endpoints: dict[str, str], targets: list[str]
+    platform_endpoints: dict[str, str],
+    targets: list[str],
+    stopped: threading.Event | None = None,
 ) -> ReachabilityResult:
-    """Check the platform endpoints and the targets concurrently, until the task deadline.
+    """Check the platform endpoints and the targets concurrently, until the task deadline or the stopped event.
 
-    What is not checked by the deadline is reported as a failed check.
+    What is not checked by then is reported as a failed check.
     """
+    if stopped is None:
+        stopped = threading.Event()
     started = time.monotonic()
     # The checks start in this order, so the platform endpoints never wait for the targets.
     platform_results: list[futures.Future[EndpointResult]] = [
@@ -368,33 +389,36 @@ def run_reachability(
         pending.put((result, functools.partial(check_endpoint, name, url)))
     for target_result, target in zip(target_results, targets):
         pending.put((target_result, functools.partial(check_target, target)))
-    stopped = threading.Event()
+    ended = threading.Event()
     # Daemon threads, unlike those of ThreadPoolExecutor, do not hold back the exit of the scanner.
     for _ in range(min(MAX_CONCURRENT_CHECKS, pending.qsize())):
         threading.Thread(
             target=_run_checks,
-            args=(pending, stopped),
+            args=(pending, ended),
             daemon=True,
         ).start()
-    all_results: list[futures.Future[Any]] = [*platform_results, *target_results]
-    futures.wait(
-        all_results,
-        timeout=TASK_TIMEOUT.total_seconds(),
-        return_when=futures.FIRST_EXCEPTION,
+    _wait(
+        [*platform_results, *target_results],
+        deadline=started + TASK_TIMEOUT.total_seconds(),
+        stopped=stopped,
     )
-    stopped.set()
+    ended.set()
     return {
         "platform": [
             _finished_or(
                 result,
-                EndpointResult(name=name, url=url, checks=_not_checked(started)),
+                EndpointResult(
+                    name=name, url=url, checks=_not_checked(started, stopped)
+                ),
             )
             for result, (name, url) in zip(platform_results, platform_endpoints.items())
         ],
         "targets": [
             _finished_or(
                 result,
-                TargetResult(target=target.strip(), checks=_not_checked(started)),
+                TargetResult(
+                    target=target.strip(), checks=_not_checked(started, stopped)
+                ),
             )
             for result, target in zip(target_results, targets)
         ],

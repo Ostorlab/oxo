@@ -454,6 +454,42 @@ def testRunReachability_whenTheTaskDeadlinePasses_reportsUncheckedOnesAsFailed(
     assert fast["checks"] == [{"check": "dns", "ok": True}]
 
 
+def testRunReachability_whenTheScannerStops_returnsWhatIsCheckedAndTellsTheRest(
+    mocker: plugin.MockerFixture,
+) -> None:
+    release = threading.Event()
+    stopped = threading.Event()
+
+    def _check_target(target: str) -> dict[str, Any]:
+        if "slow" in target:
+            stopped.set()
+            release.wait(timeout=8)
+        return {"target": target, "checks": [{"check": "dns", "ok": True}]}
+
+    mocker.patch.object(reachability_task, "MAX_CONCURRENT_CHECKS", 1)
+    mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+    started = time.monotonic()
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={},
+        targets=["fast.example.com", "slow.example.com", "queued.example.com"],
+        stopped=stopped,
+    )
+    duration = time.monotonic() - started
+    release.set()
+
+    assert duration < 3
+    fast, slow, queued = result["targets"]
+    assert fast["checks"] == [{"check": "dns", "ok": True}]
+    assert [
+        (target["target"], target["checks"][0]["ok"], target["checks"][0]["error"])
+        for target in (slow, queued)
+    ] == [
+        ("slow.example.com", False, "Not checked: the scanner stopped."),
+        ("queued.example.com", False, "Not checked: the scanner stopped."),
+    ]
+
+
 def testRunReachability_whenACheckRaises_doesNotStartTheQueuedChecks(
     mocker: plugin.MockerFixture,
 ) -> None:
