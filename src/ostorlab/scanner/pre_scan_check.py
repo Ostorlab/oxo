@@ -12,6 +12,7 @@ from typing import Any
 import docker
 from docker import errors
 
+from ostorlab.assets import api_schema as api_schema_asset
 from ostorlab.assets import domain_name as domain_name_asset
 from ostorlab.assets import link as link_asset
 from ostorlab.cli import agent_fetcher
@@ -33,6 +34,8 @@ def _scan_targets(request: dict[str, Any]) -> list[str]:
     for asset in callbacks._extract_assets(asset_data=request.get("asset")):
         if isinstance(asset, link_asset.Link):
             urls.append(asset.url)
+        elif isinstance(asset, api_schema_asset.ApiSchema):
+            urls.append(asset.endpoint_url)
         elif isinstance(asset, domain_name_asset.DomainName):
             urls.append(f"https://{asset.name}/")
     return list(dict.fromkeys(urls))[:MAX_TARGETS]

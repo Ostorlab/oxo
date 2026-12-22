@@ -97,3 +97,17 @@ def testScanTargets_keepsLinksAndDomainsOnly(mocker: plugin.MockerFixture) -> No
     targets = pre_scan_check._scan_targets({"asset": {}})
 
     assert targets == ["https://shop.example.com/login", "https://api.example.com/"]
+
+
+def testScanTargets_withAnApiSchemaScan_returnsItsEndpoint() -> None:
+    request = {
+        "asset": {
+            "__typename": "UrlAssetType",
+            "urls": ["https://api.example.com/graphql"],
+            "apiSchemaUrl": "https://storage.example.com/schema.graphql",
+        }
+    }
+
+    targets = pre_scan_check._scan_targets(request)
+
+    assert targets == ["https://api.example.com/graphql"]
