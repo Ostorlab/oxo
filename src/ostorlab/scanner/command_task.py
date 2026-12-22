@@ -15,6 +15,7 @@ COMMAND_TIMEOUT = datetime.timedelta(seconds=300)
 MAX_OUTPUT_BYTES = 64 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 READERS_GRACE = datetime.timedelta(seconds=1)
+READERS_POLL = datetime.timedelta(milliseconds=100)
 
 
 class CommandResult(TypedDict):
@@ -27,17 +28,17 @@ class CommandResult(TypedDict):
 
 
 def _drain(
-    stream: IO[bytes], max_bytes: int, captured: bytearray, deadline: float
+    stream: IO[bytes], max_bytes: int, captured: bytearray, stop: threading.Event
 ) -> None:
-    """Read the stream until its end or the deadline, keeping its first bytes and one more.
+    """Read the stream until its end or until stopped, keeping its first bytes and one more.
 
-    The deadline stops the read even when a process out of reach keeps the stream open.
+    The stop event ends the read even when a process out of reach keeps the stream open.
     """
     try:
         with selectors.DefaultSelector() as selector:
             selector.register(stream, selectors.EVENT_READ)
-            while (remaining := deadline - time.monotonic()) > 0:
-                if len(selector.select(timeout=remaining)) == 0:
+            while stop.is_set() is False:
+                if len(selector.select(timeout=READERS_POLL.total_seconds())) == 0:
                     continue
                 chunk = os.read(stream.fileno(), READ_CHUNK_BYTES)
                 if chunk == b"":
@@ -66,14 +67,13 @@ def run_command(
     Reader threads keep only the first bytes of each stream and discard the rest while the command
     runs, so a verbose command cannot fill the scanner memory or disk. The command runs in its own
     session, so a timeout kills the processes it started too; the readers stop shortly after the
-    timeout even when a process left that session and still holds the output open.
+    command ends even when a process left that session and still holds the output open.
     """
     started = time.monotonic()
-    deadline = started + timeout.total_seconds()
-    # The grace lets the readers collect the last output of the processes killed at the deadline.
-    readers_deadline = deadline + READERS_GRACE.total_seconds()
     timed_out = False
+    exit_code: int | None = None
     outputs = (bytearray(), bytearray())
+    stop_readers = threading.Event()
     with subprocess.Popen(
         command,
         shell=True,
@@ -85,28 +85,32 @@ def run_command(
         readers = [
             threading.Thread(
                 target=_drain,
-                args=(stream, max_output_bytes, output, readers_deadline),
+                args=(stream, max_output_bytes, output, stop_readers),
                 daemon=True,
             )
             for stream, output in zip((process.stdout, process.stderr), outputs)
         ]
-        for reader in readers:
-            reader.start()
         try:
-            exit_code: int | None = process.wait(timeout=timeout.total_seconds())
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            exit_code = None
-        # The session belongs to this command only: kill what it left in the background too.
-        _kill_group(process)
-        for reader in readers:
-            reader.join(timeout=max(deadline - time.monotonic(), 0))
-        # A child that left the session can keep the output open after the shell exits.
-        if any(reader.is_alive() for reader in readers):
-            # The margin lets each reader finish its last read before Popen closes the streams.
-            join_deadline = readers_deadline + READERS_GRACE.total_seconds()
             for reader in readers:
-                reader.join(timeout=max(join_deadline - time.monotonic(), 0))
+                reader.start()
+            try:
+                exit_code = process.wait(timeout=timeout.total_seconds())
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        finally:
+            # The session belongs to this command only: kill what it left in the background too.
+            _kill_group(process)
+            # The grace lets the readers collect the last output of the killed processes; a child
+            # that left the session can keep the output open past it, and its later output is lost.
+            readers_deadline = time.monotonic() + READERS_GRACE.total_seconds()
+            for reader in readers:
+                if reader.is_alive():
+                    reader.join(timeout=max(readers_deadline - time.monotonic(), 0))
+            stop_readers.set()
+            # The margin lets each reader finish its last read before Popen closes the streams.
+            for reader in readers:
+                if reader.is_alive():
+                    reader.join(timeout=READERS_GRACE.total_seconds())
     stdout, stderr = outputs
     return {
         "exit_code": exit_code,
