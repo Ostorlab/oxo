@@ -1,0 +1,317 @@
+"""Checks that the scanner reaches the platform and the targets the platform asks about."""
+
+import datetime
+import functools
+import ipaddress
+import queue
+import socket
+import threading
+import time
+from collections.abc import Callable
+from concurrent import futures
+from typing import Any
+from urllib import parse
+from urllib import request as urllib_request
+
+import httpx
+
+# Agent images are named `ostorlab/agent_...` with no registry host, so Docker pulls them from Docker Hub.
+CONTAINER_REGISTRY_URL = "https://registry-1.docker.io/v2/"
+# A guess, not measured: long enough for a slow network, short enough for a task with many targets.
+CHECK_TIMEOUT = datetime.timedelta(seconds=10)
+# Guesses, not measured: enough threads for 100 unreachable targets to finish in a few minutes, and a
+# deadline well under the 15 minutes after which the platform fails a running task.
+MAX_CONCURRENT_CHECKS = 20
+TASK_TIMEOUT = datetime.timedelta(minutes=5)
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+PendingCheck = tuple[futures.Future[dict[str, Any]], Callable[[], dict[str, Any]]]
+
+
+def _url_host(host: str) -> str:
+    try:
+        if ipaddress.ip_address(host).version == 6:
+            return f"[{host}]"
+    except ValueError:
+        pass
+    return host
+
+
+def _resolve(host: str, outcome: list[list[str] | Exception]) -> None:
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        outcome.append(sorted({str(info[4][0]) for info in infos}))
+    # A host the idna codec cannot encode, like `example..com`, raises UnicodeError, a ValueError.
+    except (OSError, ValueError) as e:
+        outcome.append(e)
+
+
+def _check_dns(host: str) -> dict[str, Any]:
+    started = time.monotonic()
+    outcome: list[list[str] | Exception] = []
+    # getaddrinfo has no timeout and cannot be cancelled, so the caller stops waiting at the deadline.
+    resolver = threading.Thread(target=_resolve, args=(host, outcome), daemon=True)
+    resolver.start()
+    resolver.join(timeout=CHECK_TIMEOUT.total_seconds())
+    if len(outcome) == 0:
+        return _failed("dns", started, _deadline_error())
+    addresses = outcome[0]
+    if isinstance(addresses, Exception):
+        return _failed("dns", started, addresses)
+    return _passed("dns", started, addresses=addresses)
+
+
+def _deadline_error() -> TimeoutError:
+    return TimeoutError(f"No answer within {CHECK_TIMEOUT.total_seconds()} seconds.")
+
+
+def _check_tcp(dns_check: dict[str, Any], port: int) -> dict[str, Any]:
+    """Connect to the addresses the DNS check resolved, so the probe never resolves the host again."""
+    started = time.monotonic()
+    if dns_check["ok"] is not True:
+        return _failed("tcp", started, dns_check["error"], port=port)
+    deadline = started + CHECK_TIMEOUT.total_seconds()
+    error: BaseException = OSError("No address to connect to.")
+    for address in dns_check["addresses"]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            error = _deadline_error()
+            break
+        try:
+            with socket.create_connection((address, port), timeout=remaining):
+                return _passed("tcp", started, port=port)
+        except (OSError, ValueError) as e:
+            error = e
+    return _failed("tcp", started, error, port=port)
+
+
+def _request_status(
+    client: httpx.Client, url: str, outcome: list[int | Exception]
+) -> None:
+    try:
+        # Only the status line and headers are read; closing the stream skips the body.
+        with client.stream("GET", url) as response:
+            outcome.append(response.status_code)
+    # Runs in its own thread: any error must become the check's result, never a thread traceback.
+    except Exception as e:  # noqa: BLE001
+        outcome.append(e)
+
+
+def _check_http(
+    url: str, is_platform: bool, proxy: str | None = None
+) -> dict[str, Any]:
+    started = time.monotonic()
+    outcome: list[int | Exception] = []
+    # Internal targets often have a self-signed certificate, which does not make them unreachable.
+    # The explicit transport stops httpx from reading proxies from the environment on its own, so the
+    # request takes the proxy `_proxy_url` chose; trust_env still loads SSL_CERT_FILE for the platform.
+    client = httpx.Client(
+        timeout=CHECK_TIMEOUT.total_seconds(),
+        trust_env=False,
+        transport=httpx.HTTPTransport(
+            verify=is_platform, trust_env=is_platform, proxy=proxy
+        ),
+    )
+    # httpx timeouts are per network operation, so a server dripping bytes needs a deadline on top.
+    request = threading.Thread(
+        target=_request_status, args=(client, url, outcome), daemon=True
+    )
+    request.start()
+    request.join(timeout=CHECK_TIMEOUT.total_seconds())
+    # Closing the client closes its socket, so a request still in flight fails on its next read.
+    client.close()
+    if len(outcome) == 0:
+        return _failed("http", started, _deadline_error(), url=url)
+    status_code = outcome[0]
+    if isinstance(status_code, Exception):
+        return _failed("http", started, status_code, url=url)
+    check = _passed("http", started, url=url, status_code=status_code)
+    if status_code >= 500:
+        check["ok"] = False
+        check["error"] = f"Server error {status_code}."
+    return check
+
+
+def _passed(name: str, started: float, **details: Any) -> dict[str, Any]:
+    return {
+        "check": name,
+        "ok": True,
+        "error": None,
+        "duration_seconds": round(time.monotonic() - started, 3),
+        **details,
+    }
+
+
+def _failed(
+    name: str, started: float, error: BaseException | str, **details: Any
+) -> dict[str, Any]:
+    return {
+        "check": name,
+        "ok": False,
+        "error": error
+        if isinstance(error, str)
+        else f"{type(error).__name__}: {error}",
+        "duration_seconds": round(time.monotonic() - started, 3),
+        **details,
+    }
+
+
+def _proxy_url(scheme: str, host: str, port: int | None) -> str | None:
+    """The environment proxy for the URL, or None when there is none or NO_PROXY covers the host."""
+    proxies = urllib_request.getproxies()
+    proxy = proxies.get(scheme, proxies.get("all"))
+    if proxy is None or urllib_request.proxy_bypass(f"{host}:{port}"):
+        return None
+    return proxy if "://" in proxy else f"http://{proxy}"
+
+
+def _check_url(url: str, is_platform: bool) -> list[dict[str, Any]]:
+    try:
+        parsed = parse.urlsplit(url)
+    except ValueError as e:
+        return [_failed("dns", time.monotonic(), e)]
+    host = parsed.hostname
+    if host is None:
+        return [_failed("dns", time.monotonic(), ValueError(f"No host in {url}."))]
+    try:
+        port = parsed.port or DEFAULT_PORTS.get(parsed.scheme)
+    except ValueError as e:
+        return [_failed("tcp", time.monotonic(), e)]
+    # Scans connect to their targets directly, so only the platform goes through the environment proxy.
+    proxy = _proxy_url(parsed.scheme, host, port) if is_platform is True else None
+    checks = []
+    # Behind a proxy the scanner may neither resolve nor connect to the platform itself, and never has to.
+    if proxy is None:
+        dns_check = _check_dns(host)
+        checks.append(dns_check)
+        if port is not None:
+            checks.append(_check_tcp(dns_check, port))
+    if parsed.scheme in DEFAULT_PORTS:
+        checks.append(_check_http(url, is_platform=is_platform, proxy=proxy))
+    else:
+        unsupported = ValueError(f"Unsupported scheme {parsed.scheme!r}.")
+        checks.append(_failed("http", time.monotonic(), unsupported, url=url))
+    return checks
+
+
+def _check_host(host: str) -> list[dict[str, Any]]:
+    dns_check = _check_dns(host)
+    checks = [dns_check]
+    for scheme, port in DEFAULT_PORTS.items():
+        tcp_check = _check_tcp(dns_check, port)
+        checks.append(tcp_check)
+        if tcp_check["ok"] is True:
+            url = f"{scheme}://{_url_host(host)}"
+            checks.append(_check_http(url, is_platform=False))
+    return checks
+
+
+def check_target(target: str) -> dict[str, Any]:
+    """Resolve the target, connect to its port, and request it over HTTP(S).
+
+    A URL is checked on its own port; a bare host or IP on ports 80 and 443, with an HTTP(S) request
+    on each port that accepts the connection.
+    """
+    target = target.strip()
+    if target == "":
+        return {
+            "target": target,
+            "checks": [_failed("dns", time.monotonic(), ValueError("Empty target."))],
+        }
+    checks = (
+        _check_url(target, is_platform=False)
+        if "://" in target
+        else _check_host(target)
+    )
+    return {"target": target, "checks": checks}
+
+
+def check_endpoint(name: str, url: str) -> dict[str, Any]:
+    """Check the named platform endpoint URL is resolved, connected to and answers over HTTPS.
+
+    When a proxy applies to the URL, only the HTTPS request is checked, through that proxy.
+    """
+    return {"name": name, "url": url, "checks": _check_url(url, is_platform=True)}
+
+
+def _run_checks(
+    pending: queue.SimpleQueue[PendingCheck], stopped: threading.Event
+) -> None:
+    while stopped.is_set() is False:
+        try:
+            future, check = pending.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            future.set_result(check())
+        # Runs in its own thread: the error is raised again where the result is read.
+        except Exception as e:  # noqa: BLE001
+            stopped.set()
+            future.set_exception(e)
+
+
+def _finished_or_failed(
+    future: futures.Future[dict[str, Any]], started: float, **identity: str
+) -> dict[str, Any]:
+    if future.done() is True:
+        return future.result()
+    error = TimeoutError(
+        f"Not checked within the {TASK_TIMEOUT.total_seconds():.0f} seconds allowed for the task."
+    )
+    return {**identity, "checks": [_failed("dns", started, error)]}
+
+
+def run_reachability(
+    platform_endpoints: dict[str, str], targets: list[str]
+) -> dict[str, Any]:
+    """Check the platform endpoints and the targets concurrently, until the task deadline.
+
+    What is not checked by the deadline is reported as a failed check.
+    """
+    started = time.monotonic()
+    # The checks start in this order, so the platform endpoints never wait for the targets.
+    checks: list[Callable[[], dict[str, Any]]] = [
+        *(
+            functools.partial(check_endpoint, name, url)
+            for name, url in platform_endpoints.items()
+        ),
+        *(functools.partial(check_target, target) for target in targets),
+    ]
+    results: list[futures.Future[dict[str, Any]]] = [futures.Future() for _ in checks]
+    pending: queue.SimpleQueue[PendingCheck] = queue.SimpleQueue()
+    for pending_check in zip(results, checks):
+        pending.put(pending_check)
+    stopped = threading.Event()
+    # Daemon threads, unlike those of ThreadPoolExecutor, do not hold back the exit of the scanner.
+    for _ in range(min(MAX_CONCURRENT_CHECKS, len(checks))):
+        threading.Thread(
+            target=_run_checks,
+            args=(pending, stopped),
+            daemon=True,
+        ).start()
+    futures.wait(
+        results,
+        timeout=TASK_TIMEOUT.total_seconds(),
+        return_when=futures.FIRST_EXCEPTION,
+    )
+    stopped.set()
+    target_results = results[len(platform_endpoints) :]
+    return {
+        "platform": [
+            _finished_or_failed(result, started, name=name, url=url)
+            for result, (name, url) in zip(results, platform_endpoints.items())
+        ],
+        "targets": [
+            _finished_or_failed(result, started, target=target.strip())
+            for result, target in zip(target_results, targets)
+        ],
+    }
+
+
+def is_successful(result: dict[str, Any]) -> bool:
+    """A reachability task succeeds when the platform is reachable, whatever the targets answer."""
+    return all(
+        check["ok"] is True
+        for endpoint in result["platform"]
+        for check in endpoint["checks"]
+    )
