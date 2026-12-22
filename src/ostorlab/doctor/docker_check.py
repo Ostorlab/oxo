@@ -48,10 +48,7 @@ def _leftovers(client: docker.DockerClient) -> tuple[list[str], list[str]]:
         for service in client.services.list():
             spec = service.attrs.get("Spec") or {}
             labels = spec.get("Labels") or {}
-            alive = _is_recent(service.attrs.get("CreatedAt"), now) is True or any(
-                (task.get("Status") or {}).get("State") in _ALIVE_TASK_STATES
-                for task in service.tasks()  # type: ignore[no-untyped-call]
-            )
+            alive = _is_alive(service, now)
             if alive is True:
                 for attachment in (spec.get("TaskTemplate") or {}).get(
                     "Networks"
@@ -87,6 +84,20 @@ def _leftovers(client: docker.DockerClient) -> tuple[list[str], list[str]]:
         and _is_recent(network.attrs.get("Created"), now) is False
     ]
     return dead_services, orphan_networks
+
+
+def _is_alive(service: Any, now: datetime.datetime) -> bool:
+    """Whether a service may belong to a running scan. True when its tasks cannot be read, e.g. it was just
+    removed: better miss a leftover than report a running scan."""
+    if _is_recent(service.attrs.get("CreatedAt"), now) is True:
+        return True
+    try:
+        tasks = service.tasks()
+    except errors.DockerException:
+        return True
+    return any(
+        (task.get("Status") or {}).get("State") in _ALIVE_TASK_STATES for task in tasks
+    )
 
 
 def _is_recent(created: Any, now: datetime.datetime) -> bool:
