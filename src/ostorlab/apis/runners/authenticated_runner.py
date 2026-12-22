@@ -46,6 +46,7 @@ class AuthenticatedAPIRunner(runner.APIRunner):
         verify: bool = True,
         api_key: str | None = None,
         endpoint: str | None = None,
+        timeout: float = runner.REQUEST_TIMEOUT,
     ) -> None:
         """Constructs all the necessary attributes for the object.
 
@@ -58,8 +59,9 @@ class AuthenticatedAPIRunner(runner.APIRunner):
             verify: Whether to verify the TLS certificate. Defaults to True.
             api_key: Use API KEY based authentication. Used if token is not defined.
             endpoint: The Ostorlab API GraphQL endpoint. Defaults to the Ostorlab one.
+            timeout: Seconds to wait for each request. Defaults to REQUEST_TIMEOUT.
         """
-        super().__init__(proxy, verify, endpoint)
+        super().__init__(proxy, verify, endpoint, timeout)
         self._username = username
         self._password = password
         self._token_duration = token_duration
@@ -170,7 +172,7 @@ class AuthenticatedAPIRunner(runner.APIRunner):
                     self.endpoint,
                     files=request.files,
                     headers=headers,
-                    timeout=runner.REQUEST_TIMEOUT,
+                    timeout=self._timeout,
                     json=request.data,
                 )
             else:
@@ -178,7 +180,7 @@ class AuthenticatedAPIRunner(runner.APIRunner):
                     self.endpoint,
                     files=request.files,
                     headers=headers,
-                    timeout=runner.REQUEST_TIMEOUT,
+                    timeout=self._timeout,
                     data=request.data,
                 )
 
@@ -231,5 +233,5 @@ class AuthenticatedAPIRunner(runner.APIRunner):
                 data=ubjson.dumpb(request.data),
                 files=request.files,
                 headers=headers,
-                timeout=runner.REQUEST_TIMEOUT,
+                timeout=self._timeout,
             )
