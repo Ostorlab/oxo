@@ -23,8 +23,10 @@ from ostorlab.apis.runners import scanner_runner
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.scanner import callbacks
+from ostorlab.scanner import reachability_task
 from ostorlab.scanner import resource_checker
 from ostorlab.scanner import scanner_conf
+from ostorlab.scanner import task_handler
 from ostorlab.utils import scanner_state_reporter
 
 logger = logging.getLogger(__name__)
@@ -64,8 +66,10 @@ class ScanHandler:
         api_url: str | None = None,
         retry_wait: tenacity.wait.WaitBaseT | None = None,
         auto_update: bool = False,
+        scanner_task_handler: task_handler.TaskHandler | None = None,
     ) -> None:
         self._state_reporter = state_reporter
+        self._scanner_task_handler = scanner_task_handler
         self._auto_updater = auto_updater.AutoUpdater()
         self._auto_update = auto_update
         if (
@@ -99,6 +103,9 @@ class ScanHandler:
         logger.info("Starting main API polling loop.")
 
         while True:
+            if self._scanner_task_handler is not None:
+                self._scanner_task_handler.poll()
+
             running_universes = self._count_running_universes()
             if (
                 self._auto_update is True
@@ -148,13 +155,23 @@ class ScanHandler:
                 time.sleep(WAIT_CHECK_MESSAGES.seconds)
 
     def _update_if_idle(self, running_universes: int) -> None:
-        """Update oxo and restart on the new version, only while no scan runs on the host."""
+        """Update oxo and restart on the new version, only while no scan or scanner task runs."""
         if running_universes > 0:
             logger.debug(
                 "%s universe(s) running, postponing the oxo update.", running_universes
             )
             return
+        if self._scanner_task_handler is None:
+            self._update()
+            return
+        with self._scanner_task_handler.pause() as paused:
+            if paused is False:
+                logger.debug("A scanner task is running, postponing the oxo update.")
+                return
+            self._update()
 
+    def _update(self) -> None:
+        """Install the latest oxo version, if any, and restart on it."""
         self._next_update_check = (
             time.monotonic() + AUTO_UPDATE_INTERVAL.total_seconds()
         )
@@ -446,6 +463,15 @@ def start_scan_loop(
         snapshot_settings=snapshot_settings,
         api_url=api_url,
         auto_update=auto_update,
+        scanner_task_handler=task_handler.TaskHandler(
+            runner=s_runner,
+            platform_endpoints={
+                "reporting_engine_api": api_url
+                or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
+                "scanning_engine_api": s_runner.endpoint,
+                "container_registry": reachability_task.CONTAINER_REGISTRY_URL,
+            },
+        ),
     )
     try:
         scan_handler.handle_messages(runner=s_runner, api_key=api_key)
