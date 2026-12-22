@@ -80,18 +80,6 @@ def check_docker(context: check.Context) -> check.CheckResult:
             summary="CPU architecture not supported",
             fix="Run the scanner on an x86_64 or arm64 machine.",
         )
-    # The oxo image has no Docker CLI and talks to the mounted Docker socket: only a missing CLI with no
-    # reachable daemon means Docker is not installed.
-    if (
-        shutil.which("docker") is None
-        and docker_requirements_checker.is_docker_working() is False
-    ):
-        return check.CheckResult(
-            name=NAME,
-            status=check.Status.ERROR,
-            summary="Docker is not installed",
-            fix="Install Docker and start it: https://docs.docker.com/engine/install/",
-        )
     if docker_requirements_checker.is_docker_installed() is False:
         return check.CheckResult(
             name=NAME,
@@ -105,6 +93,18 @@ def check_docker(context: check.Context) -> check.CheckResult:
             status=check.Status.ERROR,
             summary="the current user is not allowed to use Docker",
             fix="Add the user to the docker group: sudo usermod -aG docker $USER, then log in again.",
+        )
+    # After the stopped and permission cases, which hold without the CLI too: the oxo image has no Docker CLI
+    # and talks to the mounted Docker socket, so only a missing CLI with no reachable daemon means not installed.
+    if (
+        shutil.which("docker") is None
+        and docker_requirements_checker.is_docker_working() is False
+    ):
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.ERROR,
+            summary="Docker is not installed",
+            fix="Install Docker and start it: https://docs.docker.com/engine/install/",
         )
     if docker_requirements_checker.is_docker_working() is False:
         return check.CheckResult(
