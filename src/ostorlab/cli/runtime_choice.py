@@ -12,7 +12,7 @@ CLOUD_RUNTIME_REMOVED_MESSAGE = (
 )
 
 
-class RuntimeChoice(click.Choice[str]):
+class RuntimeChoice(click.Choice):
     """Runtime choice that explains why the removed cloud runtime is rejected."""
 
     def __init__(self) -> None:
@@ -26,4 +26,4 @@ class RuntimeChoice(click.Choice[str]):
     ) -> str:
         if value == REMOVED_CLOUD_RUNTIME:
             self.fail(CLOUD_RUNTIME_REMOVED_MESSAGE, param, ctx)
-        return super().convert(value, param, ctx)
+        return str(super().convert(value, param, ctx))
