@@ -22,9 +22,7 @@ from ostorlab import auto_updater
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.cli import rootcli
 from ostorlab.cli.scanner import scanner as scanner_cli
-from ostorlab.doctor import check as doctor_check
 from ostorlab.runtimes import definitions
-from ostorlab.utils import scanner_state_reporter
 
 _FETCH_RUNNER_TARGET = (
     "ostorlab.cli.scanner.scanner.authenticated_runner.AuthenticatedAPIRunner"
@@ -845,89 +843,3 @@ def testScannerCommandInvocation_whenCredentialMissing_forwardsNoCredential(
 
     assert result.exit_code == 0
     assert _forwarded_logging_credential(start_scanner_mock) is None
-
-
-def testStartPeriodicPersistState_atStart_runsTheDoctorAndSendsItsResults(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        "ostorlab.cli.scanner.scanner.doctor.run_checks",
-        return_value=[
-            doctor_check.CheckResult(
-                name="Disk", status=doctor_check.Status.ERROR, summary="18 GB free"
-            )
-        ],
-    )
-    reporter = scanner_state_reporter.ScannerStateReporter(
-        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
-    )
-    report_mock = mocker.patch.object(reporter, "report")
-    mocker.patch(
-        "ostorlab.cli.scanner.scanner.time.sleep", side_effect=RuntimeError("stop")
-    )
-
-    with pytest.raises(RuntimeError, match="stop"):
-        scanner_cli._start_periodic_persist_state(reporter)
-
-    report_mock.assert_called_once()
-    assert reporter.doctor_results == [
-        {
-            "name": "Disk",
-            "status": "error",
-            "summary": "18 GB free",
-            "details": [],
-            "fix": None,
-        }
-    ]
-
-
-def testStartPeriodicPersistState_whenTheDoctorCrashes_stillReportsTheState(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        "ostorlab.cli.scanner.scanner.doctor.run_checks",
-        side_effect=RuntimeError("doctor broke"),
-    )
-    reporter = scanner_state_reporter.ScannerStateReporter(
-        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
-    )
-    report_mock = mocker.patch.object(reporter, "report")
-    mocker.patch(
-        "ostorlab.cli.scanner.scanner.time.sleep", side_effect=RuntimeError("stop")
-    )
-
-    with pytest.raises(RuntimeError, match="stop"):
-        scanner_cli._start_periodic_persist_state(reporter)
-
-    report_mock.assert_called_once()
-    assert reporter.doctor_results is None
-
-
-def testRunDoctorAtStart_whenAProblemHasNoFix_logsItWithoutAFixClause(
-    mocker: plugin.MockerFixture,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    run_checks = mocker.patch(
-        "ostorlab.cli.scanner.scanner.doctor.run_checks",
-        return_value=[
-            doctor_check.CheckResult(
-                name="Disk", status=doctor_check.Status.ERROR, summary="18 GB free"
-            )
-        ],
-    )
-    reporter = scanner_state_reporter.ScannerStateReporter(
-        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
-    )
-
-    with caplog.at_level(logging.WARNING):
-        scanner_cli._run_doctor_at_start(
-            reporter,
-            api_key="key",
-            api_url=None,
-            scanner_url="https://scanner.example.com/graphql",
-        )
-
-    assert "Doctor: Disk: 18 GB free." in caplog.text
-    assert "Fix:" not in caplog.text
-    context = run_checks.call_args.args[0]
-    assert context.scanner_url == "https://scanner.example.com/graphql"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import logging
 import random
+import threading
 import time
 from typing import Any
 
@@ -35,6 +36,8 @@ START_ERROR_MAX_LENGTH = 300
 
 WAIT_CHECK_MESSAGES = datetime.timedelta(seconds=5)
 UNIVERSE_LABEL = "ostorlab.universe"
+# The pre-scan check only reports: the scan never waits longer than this for it.
+PRE_SCAN_CHECK_MAX_WAIT = datetime.timedelta(seconds=30)
 AUTO_UPDATE_INTERVAL = datetime.timedelta(hours=1)
 SCANNER_FETCH_ATTEMPTS = 3
 SCANNER_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=30)
@@ -372,9 +375,10 @@ class ScanHandler:
             return None
 
     def _report_start_problem(self, reserved_scan: dict[str, Any], reason: str) -> None:
-        """Show on the platform scan why it cannot start here, with the problems the pre-scan check found.
+        """Show on the platform scan why it cannot start here.
 
-        The scan is put back in the queue as before: this only makes the reason visible outside this machine.
+        Only the start error is sent: the results of the pre-scan check stay in the scanner's local log. The scan is
+        put back in the queue as before: this only makes the reason visible outside this machine.
         """
         reference_scan_id = reserved_scan.get("referenceScanId")
         if reference_scan_id is None:
@@ -383,19 +387,10 @@ class ScanHandler:
             scan_id = int(str(reference_scan_id))
         except ValueError:
             return
-        problems = [
-            f"{result['name']}: {result['summary']}"
-            + (f" Fix: {result['fix']}" if result.get("fix") is not None else "")
-            for result in self._state_reporter.scan_check_results or []
-            if result.get("status") != "ok"
-            and str(result.get("name", "")).startswith(
-                f"Scan {reserved_scan.get('id')}:"
-            )
-        ]
         reason = reason.strip()
         if reason.endswith(".") is False:
             reason = f"{reason}."
-        message = " ".join([reason, "It will be tried again.", *problems])
+        message = f"{reason} It will be tried again."
         reported = self._reported_problems.setdefault(scan_id, set())
         if message in reported:
             return
@@ -408,28 +403,40 @@ class ScanHandler:
     def _run_pre_scan_check(
         self, reserved_scan: dict[str, Any], api_key: str | None
     ) -> None:
-        """Check what the scan needs and send the results with the scanner state. Report only, never blocks.
+        """Check what the scan needs and write the problems with their fixes to the local log.
 
-        Runs once per scan: the retries of a scan that keeps failing to start reuse the first results.
+        Report only: nothing is sent to the platform, and the scan starts whatever the checks find. The scan waits
+        at most PRE_SCAN_CHECK_MAX_WAIT for the checks, the ones still running then log their results later.
+        Runs once per scan: a scan that keeps failing to start is not checked again on every retry.
         """
         scan_id = str(reserved_scan.get("id"))
         if scan_id in self._pre_scan_checked_ids:
             return
         self._pre_scan_checked_ids.add(scan_id)
+        check_thread = threading.Thread(
+            target=self._pre_scan_check_target,
+            args=(reserved_scan, api_key),
+            daemon=True,
+        )
+        check_thread.start()
+        check_thread.join(timeout=PRE_SCAN_CHECK_MAX_WAIT.total_seconds())
+        if check_thread.is_alive() is True:
+            logger.warning(
+                "The pre-scan check of scan %s takes more than %d seconds, starting the scan without waiting for it.",
+                scan_id,
+                PRE_SCAN_CHECK_MAX_WAIT.total_seconds(),
+            )
+
+    def _pre_scan_check_target(
+        self, reserved_scan: dict[str, Any], api_key: str | None
+    ) -> None:
         try:
-            results = pre_scan_check.run(
+            pre_scan_check.run(
                 request=reserved_scan, api_key=api_key, api_url=self._api_url
             )
-            self._state_reporter.scan_check_results = [
-                {
-                    **result.to_dict(),
-                    "name": f"Scan {reserved_scan.get('id')}: {result.name}",
-                }
-                for result in results
-            ]
         except Exception:
             logger.exception(
-                "The pre-scan check could not run, starting the scan anyway."
+                "The pre-scan check of scan %s could not run.", reserved_scan.get("id")
             )
 
     def _rollback_scan_state(

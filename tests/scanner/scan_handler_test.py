@@ -1,6 +1,9 @@
 """Unit tests for scan handler module."""
 
+import datetime
 import json
+import logging
+import threading
 from typing import Any
 
 import docker
@@ -14,8 +17,12 @@ from ostorlab.apis.runners import runner as base_runner
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.runtimes.local import snapshot
+from ostorlab.scanner import pre_scan_check
 from ostorlab.scanner import scan_handler
 from ostorlab.utils import scanner_state_reporter
+
+# The autouse fixture below replaces it: kept to run the real checks with mocked parts.
+_REAL_PRE_SCAN_CHECK_RUN = pre_scan_check.run
 
 
 @pytest.fixture(autouse=True)
@@ -817,8 +824,8 @@ def testTriggerScanWithRollback_whenPreScanCheckCrashes_stillStartsTheScan(
     start_mock.assert_called_once()
 
 
-def testTriggerScanWithRollback_withPreScanProblems_keepsThemForTheNextState(
-    mocker: plugin.MockerFixture,
+def testTriggerScanWithRollback_withPreScanProblems_logsThemAndSendsNothingToThePlatform(
+    mocker: plugin.MockerFixture, caplog: pytest.LogCaptureFixture
 ) -> None:
     from ostorlab.doctor import check as doctor_check
 
@@ -827,33 +834,86 @@ def testTriggerScanWithRollback_withPreScanProblems_keepsThemForTheNextState(
     )
     mocker.patch(
         "ostorlab.scanner.scan_handler.pre_scan_check.run",
-        return_value=[
-            doctor_check.CheckResult(
-                name="Scan agents",
-                status=doctor_check.Status.ERROR,
-                summary="1 of 3 agents not found",
-            )
-        ],
+        side_effect=_REAL_PRE_SCAN_CHECK_RUN,
     )
-    mocker.patch("ostorlab.scanner.scan_handler.callbacks.start_scan", return_value=42)
+    ok = doctor_check.CheckResult(name="x", status=doctor_check.Status.OK, summary="ok")
+    mocker.patch(
+        "ostorlab.scanner.pre_scan_check.check_agents",
+        return_value=doctor_check.CheckResult(
+            name="Scan agents",
+            status=doctor_check.Status.ERROR,
+            summary="1 of 3 agents not found",
+            details=["✗ agent/ostorlab/missing"],
+            fix="Contact support.",
+        ),
+    )
+    mocker.patch("ostorlab.scanner.pre_scan_check.check_leftovers", return_value=ok)
+    mocker.patch(
+        "ostorlab.scanner.pre_scan_check.disk_check.check_disk", return_value=ok
+    )
+    mocker.patch(
+        "ostorlab.scanner.pre_scan_check.container_network_check.check_container_network",
+        return_value=ok,
+    )
+    api_mock = mocker.patch(
+        "ostorlab.utils.scanner_state_reporter.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    start_mock = mocker.patch(
+        "ostorlab.scanner.scan_handler.callbacks.start_scan", return_value=42
+    )
+    runner = mocker.MagicMock()
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
     )
     handler = scan_handler.ScanHandler(state_reporter=state_reporter)
 
-    handler._trigger_scan_with_rollback(
-        runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
-    )
+    with caplog.at_level(logging.WARNING):
+        scan_id = handler._trigger_scan_with_rollback(
+            runner=runner, reserved_scan={"id": "42"}, api_key="key"
+        )
 
-    assert state_reporter.scan_check_results == [
-        {
-            "name": "Scan 42: Scan agents",
-            "status": "error",
-            "summary": "1 of 3 agents not found",
-            "details": [],
-            "fix": None,
-        }
-    ]
+    assert scan_id == 42
+    start_mock.assert_called_once()
+    assert (
+        "Scan 42: Scan agents: 1 of 3 agents not found (agent/ostorlab/missing). Fix: Contact support."
+        in caplog.text
+    )
+    api_mock.assert_not_called()
+    runner.execute.assert_not_called()
+
+
+def testTriggerScanWithRollback_whenThePreScanCheckIsSlow_startsTheScanWithoutWaitingForIt(
+    mocker: plugin.MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    release = threading.Event()
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=mocker.MagicMock()
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.pre_scan_check.run",
+        side_effect=lambda **kwargs: release.wait(5),
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.PRE_SCAN_CHECK_MAX_WAIT",
+        datetime.timedelta(milliseconds=50),
+    )
+    start_mock = mocker.patch(
+        "ostorlab.scanner.scan_handler.callbacks.start_scan", return_value=42
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter)
+
+    with caplog.at_level(logging.WARNING):
+        scan_id = handler._trigger_scan_with_rollback(
+            runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
+        )
+
+    release.set()
+    assert scan_id == 42
+    start_mock.assert_called_once()
+    assert "starting the scan without waiting for it" in caplog.text
 
 
 def testTriggerScanWithRollback_whenTheSameScanIsRetried_checksItOnce(
@@ -897,7 +957,7 @@ def _failing_start_handler(
     return scan_handler.ScanHandler(state_reporter=state_reporter), state_reporter
 
 
-def testTriggerScanWithRollback_whenStartFails_showsTheReasonAndPreScanProblemsOnTheScan(
+def testTriggerScanWithRollback_whenStartFails_showsOnlyTheReasonOnTheScan(
     mocker: plugin.MockerFixture,
 ) -> None:
     from ostorlab.doctor import check as doctor_check
@@ -930,8 +990,7 @@ def testTriggerScanWithRollback_whenStartFails_showsTheReasonAndPreScanProblemsO
     report_mock.assert_called_once_with(
         scan_id=7,
         message=(
-            "The scan failed to start: RuntimeError: image not found. It will be tried again. "
-            "Scan 42: Disk: 3 GB free Fix: Free space."
+            "The scan failed to start: RuntimeError: image not found. It will be tried again."
         ),
     )
 
