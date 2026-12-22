@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Iterator
 from typing import Any
+from urllib import request as urllib_request
 
 import httpx
 import pytest
@@ -28,6 +29,13 @@ def _no_proxy_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.upper(), raising=False)
+    # On macOS and Windows urllib falls back to the system proxy settings without these variables.
+    monkeypatch.setattr(
+        urllib_request, "getproxies", urllib_request.getproxies_environment
+    )
+    monkeypatch.setattr(
+        urllib_request, "proxy_bypass", urllib_request.proxy_bypass_environment
+    )
 
 
 def _mock_network(
@@ -65,7 +73,9 @@ def _mock_network(
 
 def _mock_client(mocker: plugin.MockerFixture) -> Any:
     client_class = mocker.patch("ostorlab.scanner.reachability_task.httpx.Client")
-    return client_class.return_value
+    client = client_class.return_value
+    client.__enter__.return_value = client
+    return client
 
 
 def testCheckTarget_whenUrl_checksDnsUrlPortAndHttp(
@@ -196,7 +206,7 @@ def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
     assert http_check["ok"] is False
     assert http_check["error"].startswith("TimeoutError: ")
     assert http_check["duration_seconds"] < 2
-    client.close.assert_called_once()
+    client.__exit__.assert_called_once()
 
 
 def testRunReachability_whenTargetHostCannotBeEncoded_failsItsChecksAndKeepsTheOthers(
@@ -675,3 +685,59 @@ def testRunReachability_whenNoProxyCoversTheApexOfADomain_checksAndRequestsItDir
         ("tcp", True),
         ("http", True),
     ]
+
+
+def testCheckTarget_whenHostIsABracketedIpv6_resolvesTheAddressInside(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    getaddrinfo = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        return_value=[(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0, 0, 0))],
+    )
+
+    result = reachability_task.check_target("[::1]")
+
+    assert result["target"] == "[::1]"
+    assert getaddrinfo.call_args.args[0] == "::1"
+    assert result["checks"][0]["ok"] is True
+    assert result["checks"][2]["url"] == "http://[::1]"
+
+
+def testRunReachability_whenNoPlatformEndpoint_isNotSuccessful(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={}, targets=["example.com"]
+    )
+
+    assert reachability_task.is_successful(result) is False
+
+
+def testCheckTarget_whenTheRequestThreadCannotStart_closesTheClient(
+    mocker: plugin.MockerFixture,
+) -> None:
+    clients: list[httpx.Client] = []
+    client_class = httpx.Client
+
+    def _client(*args: Any, **kwargs: Any) -> httpx.Client:
+        clients.append(client_class(*args, **kwargs))
+        return clients[-1]
+
+    mocker.patch("ostorlab.scanner.reachability_task.httpx.Client", side_effect=_client)
+    thread_start = threading.Thread.start
+
+    def _start(thread: threading.Thread) -> None:
+        if thread.name.endswith("(_request_status)"):
+            raise RuntimeError("can't start new thread")
+        thread_start(thread)
+
+    mocker.patch.object(threading.Thread, "start", _start)
+
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        reachability_task.check_target("http://127.0.0.1:1")
+
+    assert len(clients) == 1
+    assert clients[0].is_closed is True
