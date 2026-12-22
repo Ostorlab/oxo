@@ -204,3 +204,108 @@ def testCheckDocker_whenNoDockerCliButSocketMounted_returnsOk(
     result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.OK
+
+
+_ACTIVE_SWARM = {
+    "ServerVersion": "27.3.1",
+    "Swarm": {"LocalNodeState": "active", "ControlAvailable": True},
+}
+
+
+def _service(mocker: plugin.MockerFixture, name: str, universe: str, state: str) -> Any:
+    service = mocker.MagicMock()
+    service.name = name
+    service.attrs = {"Spec": {"Labels": {"ostorlab.universe": universe}}}
+    service.tasks.return_value = [{"Status": {"State": state}}]
+    return service
+
+
+def _network(mocker: plugin.MockerFixture, name: str) -> Any:
+    network = mocker.MagicMock()
+    network.name = name
+    return network
+
+
+def _mock_swarm(
+    mocker: plugin.MockerFixture, services: list[Any], networks: list[Any]
+) -> Any:
+    client = mocker.MagicMock()
+    client.info.return_value = _ACTIVE_SWARM
+    client.services.list.return_value = services
+    client.networks.list.return_value = networks
+    mocker.patch("ostorlab.doctor.docker_check.docker.from_env", return_value=client)
+    return client
+
+
+def testCheckDocker_whenAScanIsRunning_doesNotReportItAsLeftover(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    _mock_swarm(
+        mocker,
+        [
+            _service(mocker, "mq_42", "42", "running"),
+            _service(mocker, "agent_nmap_42", "42", "complete"),
+        ],
+        [_network(mocker, "ostorlab_local_network_42")],
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
+    assert result.summary == "Docker 27.3.1, swarm mode active"
+
+
+def testCheckDocker_whenANetworkHasNoService_reportsItWithItsRemoveCommand(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    _mock_swarm(mocker, [], [_network(mocker, "ostorlab_local_network_41")])
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "Networks of finished scans: ostorlab_local_network_41" in result.details
+    assert result.fix is not None
+    assert "docker network rm ostorlab_local_network_41" in result.fix
+    assert "prune" not in result.fix
+
+
+def testCheckDocker_whenNoServiceOfAScanRuns_reportsThemWithTheirRemoveCommand(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    _mock_swarm(
+        mocker,
+        [
+            _service(mocker, "mq_40", "40", "failed"),
+            _service(mocker, "agent_nmap_40", "40", "shutdown"),
+            _service(mocker, "mq_42", "42", "running"),
+        ],
+        [
+            _network(mocker, "ostorlab_local_network_40"),
+            _network(mocker, "ostorlab_local_network_42"),
+        ],
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "Services of finished scans: mq_40, agent_nmap_40" in result.details
+    assert result.fix is not None
+    assert "docker service rm mq_40 agent_nmap_40" in result.fix
+    assert "docker network rm ostorlab_local_network_40" in result.fix
+    assert "mq_42" not in result.fix
+    assert "ostorlab_local_network_42" not in result.fix
+
+
+def testCheckDocker_whenListingServicesFails_skipsTheLeftovers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    client = _mock_swarm(mocker, [], [])
+    client.services.list.side_effect = errors.APIError("not a swarm manager")
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
