@@ -342,3 +342,18 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
 
     assert probe.call_args.args[0].count(endpoint) == 1
     assert result.summary == "4 addresses reachable from containers"
+
+
+def testCheckContainerNetwork_whenTwoBlockedEndpointsShareAHost_namesItOnceInTheFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    api = "http://127.0.0.1:8765/apis/graphql"
+    scanner_api = "http://127.0.0.1:8765/scanner/graphql"
+    _mock_probes(mocker, container_blocked={api, scanner_api})
+
+    result = container_network_check.check_container_network(
+        check.Context(api_url=api, scanner_url=scanner_api)
+    )
+
+    assert result.fix is not None
+    assert "blocks container traffic to 127.0.0.1:8765. " in result.fix
