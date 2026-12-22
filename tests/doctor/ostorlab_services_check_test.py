@@ -254,7 +254,7 @@ def testCheckOstorlabServices_whenAnAllowlistedHostAnswers403_returnsErrorWithTh
 
     assert result.status == check.Status.ERROR
     assert (
-        "✗ AI gateway (ai.example.com:443): not reachable: this machine's public IP is not allowed"
+        "✗ AI gateway (ai.example.com:443): this machine's public IP is not allowed"
         in result.details
     )
     assert result.fix == "Ask Ostorlab support to allow this machine's public IP."
@@ -473,4 +473,21 @@ def testCheckOstorlabServices_whenNoProxyIsSet_asksToSetOne(
     assert (
         "Behind a proxy, set HTTPS_PROXY for the scanner and configure the same proxy for the Docker daemon."
         in result.fix
+    )
+
+
+def testCheckOstorlabServices_whenTwoAllowlistedHostsRefuseTheIp_saysTheReasonOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    gateways = [
+        {**_AI_GATEWAY, "host": "ai.example.com", "purpose": "AI gateway"},
+        {**_AI_GATEWAY, "host": "ai2.example.com", "purpose": "AI gateway 2"},
+    ]
+    _mock_platform(mocker, gateways)
+    _mock_status_codes(mocker, {"ai.example.com": 403, "ai2.example.com": 403})
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.summary == (
+        "2 Ostorlab services not reachable: this machine's public IP is not allowed"
     )

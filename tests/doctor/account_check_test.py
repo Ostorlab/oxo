@@ -423,3 +423,19 @@ def testCheckAccount_whenTheScanningEngineAnswerHasNoCurrentScanner_returnsWarni
         result.summary
         == "could not confirm the scanner registration with the scanning engine"
     )
+
+
+def testCheckAccount_whenTheScanningEngineAnswersAnErrorPage_showsOnlyTheStatus(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
+        "Response status code is 502: <html><body>Bad gateway</body></html>",
+        status_code=502,
+    )
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details == ["Response status code is 502"]

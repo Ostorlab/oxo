@@ -199,10 +199,10 @@ def _check_registration(
 
 
 def _engine_error(error: Exception) -> str:
-    reason = network.describe(error)
     if isinstance(error, (httpx.TransportError, OSError)) is True:
-        return f"could not connect to the scanning engine: {reason}"
-    return reason
+        return f"could not connect to the scanning engine: {network.describe(error)}"
+    # e.g. a proxy's 502 page: the status, never the whole page.
+    return _error_detail(error)
 
 
 def _unreachable_scanning_engine(error: Exception) -> check.CheckResult:

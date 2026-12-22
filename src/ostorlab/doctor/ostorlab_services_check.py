@@ -26,7 +26,7 @@ from ostorlab.doctor import network
 logger = logging.getLogger(__name__)
 
 NAME = "Ostorlab services"
-IP_NOT_ALLOWED_ERROR = "not reachable: this machine's public IP is not allowed"
+IP_NOT_ALLOWED_ERROR = "this machine's public IP is not allowed"
 IP_ALLOWLIST_FIX = "Ask Ostorlab support to allow this machine's public IP."
 DOCKER_HUB_REGISTRY_URL = "https://registry-1.docker.io/v2/"
 DOCKER_HUB_AUTH_URL = "https://auth.docker.io/token"
