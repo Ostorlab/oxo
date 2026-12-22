@@ -164,3 +164,47 @@ def testReport_whenPlatformRefusesAStateWithoutDoctorResults_raises(
         reporter.report()
 
     assert runner_mock.return_value.execute.call_count == 1
+
+
+def testReportScanProblem_whenPlatformAccepts_sendsTheProblemAndReturnsTrue(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.return_value = {
+        "data": {"reportScanProblem": {"success": True}}
+    }
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+
+    accepted = reporter.report_scan_problem(scan_id=42, message="disk full")
+
+    assert accepted is True
+    sent = runner_mock.return_value.execute.call_args.args[0]
+    assert json.loads(sent.data["variables"]) == {
+        "scannerUuid": "scanner-1",
+        "scanId": 42,
+        "message": "disk full",
+    }
+
+
+@pytest.mark.parametrize(
+    "error",
+    [api_runner.ResponseError("Response errors: Scan not found."), OSError("down")],
+)
+def testReportScanProblem_whenTheCallFails_returnsFalseWithoutRaising(
+    mocker: pytest_mock.MockerFixture, error: Exception
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.side_effect = error
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+
+    accepted = reporter.report_scan_problem(scan_id=42, message="disk full")
+
+    assert accepted is False

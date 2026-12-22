@@ -879,3 +879,109 @@ def testTriggerScanWithRollback_whenTheSameScanIsRetried_checksItOnce(
     )
 
     assert check_mock.call_count == 1
+
+
+def _failing_start_handler(
+    mocker: plugin.MockerFixture,
+) -> tuple[scan_handler.ScanHandler, scanner_state_reporter.ScannerStateReporter]:
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=mocker.MagicMock()
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.callbacks.start_scan",
+        side_effect=RuntimeError("image not found"),
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    return scan_handler.ScanHandler(state_reporter=state_reporter), state_reporter
+
+
+def testTriggerScanWithRollback_whenStartFails_showsTheReasonAndPreScanProblemsOnTheScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    from ostorlab.doctor import check as doctor_check
+
+    handler, state_reporter = _failing_start_handler(mocker)
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.pre_scan_check.run",
+        return_value=[
+            doctor_check.CheckResult(
+                name="Disk",
+                status=doctor_check.Status.WARNING,
+                summary="3 GB free",
+                fix="Free space.",
+            ),
+            doctor_check.CheckResult(
+                name="Scan leftovers", status=doctor_check.Status.OK, summary="none"
+            ),
+        ],
+    )
+    report_mock = mocker.patch.object(
+        state_reporter, "report_scan_problem", return_value=True
+    )
+
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(),
+        reserved_scan={"id": "42", "referenceScanId": "7"},
+        api_key="key",
+    )
+
+    report_mock.assert_called_once_with(
+        scan_id=7,
+        message=(
+            "The scan failed to start: RuntimeError: image not found It will be tried again. "
+            "Scan 42: Disk: 3 GB free Fix: Free space."
+        ),
+    )
+
+
+def testTriggerScanWithRollback_whenTheSameProblemRepeats_showsItOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    handler, state_reporter = _failing_start_handler(mocker)
+    report_mock = mocker.patch.object(
+        state_reporter, "report_scan_problem", return_value=True
+    )
+    scan = {"id": "42", "referenceScanId": "7"}
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan=scan, api_key="key"
+    )
+
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan=scan, api_key="key"
+    )
+
+    assert report_mock.call_count == 1
+
+
+def testTriggerScanWithRollback_whenThePlatformRefusedTheProblem_triesAgainNextTime(
+    mocker: plugin.MockerFixture,
+) -> None:
+    handler, state_reporter = _failing_start_handler(mocker)
+    report_mock = mocker.patch.object(
+        state_reporter, "report_scan_problem", return_value=False
+    )
+    scan = {"id": "42", "referenceScanId": "7"}
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan=scan, api_key="key"
+    )
+
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan=scan, api_key="key"
+    )
+
+    assert report_mock.call_count == 2
+
+
+def testTriggerScanWithRollback_withoutAPlatformScanId_showsNothing(
+    mocker: plugin.MockerFixture,
+) -> None:
+    handler, state_reporter = _failing_start_handler(mocker)
+    report_mock = mocker.patch.object(state_reporter, "report_scan_problem")
+
+    handler._trigger_scan_with_rollback(
+        runner=mocker.MagicMock(), reserved_scan={"id": "42"}, api_key="key"
+    )
+
+    report_mock.assert_not_called()

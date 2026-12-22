@@ -5,6 +5,7 @@ from typing import Any
 from typing import Optional
 
 from ostorlab.apis import add_scanner_state
+from ostorlab.apis import report_scan_problem
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.utils import definitions
@@ -94,6 +95,38 @@ class ScannerStateReporter:
             )
             state.doctor_results = None
             _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
+
+    def report_scan_problem(self, scan_id: int, message: str) -> bool:
+        """Show on a scan of the platform why this scanner cannot start it. Never raises.
+
+        Args:
+            scan_id: The platform id of the scan.
+            message: Why the scan cannot start and how to fix it.
+
+        Returns:
+            Whether the platform accepted the message.
+        """
+        runner = authenticated_runner.AuthenticatedAPIRunner(
+            api_key=self._reporting_engine_api_key,
+            endpoint=self._api_url,
+        )
+        try:
+            runner.execute(
+                report_scan_problem.ReportScanProblemAPIRequest(
+                    scanner_uuid=self._scanner_id, scan_id=scan_id, message=message
+                )
+            )
+        except api_runner.ResponseError as e:
+            logger.warning(
+                "The platform refused the problem of scan %s: %s", scan_id, e
+            )
+            return False
+        except Exception as e:
+            logger.warning(
+                "Could not show the problem on scan %s: %s", scan_id, type(e).__name__
+            )
+            return False
+        return True
 
     def report(self) -> None:
         """Capture the current state of the scanner and persist it."""

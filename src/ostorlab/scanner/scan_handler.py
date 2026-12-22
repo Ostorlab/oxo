@@ -30,6 +30,9 @@ from ostorlab.utils import scanner_state_reporter
 
 logger = logging.getLogger(__name__)
 
+# The start of an error is enough to tell what failed; its trace stays in the scanner logs.
+START_ERROR_MAX_LENGTH = 300
+
 WAIT_CHECK_MESSAGES = datetime.timedelta(seconds=5)
 UNIVERSE_LABEL = "ostorlab.universe"
 AUTO_UPDATE_INTERVAL = datetime.timedelta(hours=1)
@@ -90,6 +93,8 @@ class ScanHandler:
         # Scans already checked by this process: a scan that keeps failing to start is retried every few seconds,
         # and its checks start a container and query the store for each agent.
         self._pre_scan_checked_ids: set[str] = set()
+        # Last problem shown on each scan: a scan retried every few seconds sends its problem again only when it changes.
+        self._reported_problems: dict[int, str] = {}
 
     def close(self) -> None:
         self._docker_client.close()
@@ -306,6 +311,10 @@ class ScanHandler:
                 scan_id_val,
                 scan_key,
             )
+            self._report_start_problem(
+                reserved_scan=reserved_scan,
+                reason="This machine has fewer CPUs, less memory or less free disk than this scan needs.",
+            )
             self._rollback_scan_state(runner=runner, scan_id_val=scan_id_val)
             return None
 
@@ -327,6 +336,10 @@ class ScanHandler:
                     "Scan %s could not be started locally (runtime unsupported). Rolling back.",
                     scan_id_val,
                 )
+                self._report_start_problem(
+                    reserved_scan=reserved_scan,
+                    reason="This scanner does not support the runtime of this scan.",
+                )
                 self._rollback_scan_state(runner=runner, scan_id_val=scan_id_val)
                 return None
             logger.info(
@@ -345,13 +358,47 @@ class ScanHandler:
                 runner=runner, scan_id_val=scan_id_val, progress="paused"
             )
             return None
-        except Exception:
+        except Exception as e:
             logger.exception(
                 "Failed to start scan %s locally. Initiating rollback...",
                 scan_id_val,
             )
+            self._report_start_problem(
+                reserved_scan=reserved_scan,
+                reason=f"The scan failed to start: {type(e).__name__}: {str(e)[:START_ERROR_MAX_LENGTH]}",
+            )
             self._rollback_scan_state(runner=runner, scan_id_val=scan_id_val)
             return None
+
+    def _report_start_problem(self, reserved_scan: dict[str, Any], reason: str) -> None:
+        """Show on the platform scan why it cannot start here, with the problems the pre-scan check found.
+
+        The scan is put back in the queue as before: this only makes the reason visible outside this machine.
+        """
+        reference_scan_id = reserved_scan.get("referenceScanId")
+        if reference_scan_id is None:
+            return
+        try:
+            scan_id = int(str(reference_scan_id))
+        except ValueError:
+            return
+        problems = [
+            f"{result['name']}: {result['summary']}"
+            + (f" Fix: {result['fix']}" if result.get("fix") is not None else "")
+            for result in self._state_reporter.scan_check_results or []
+            if result.get("status") != "ok"
+            and str(result.get("name", "")).startswith(
+                f"Scan {reserved_scan.get('id')}:"
+            )
+        ]
+        message = " ".join([reason, "It will be tried again.", *problems])
+        if self._reported_problems.get(scan_id) == message:
+            return
+        if (
+            self._state_reporter.report_scan_problem(scan_id=scan_id, message=message)
+            is True
+        ):
+            self._reported_problems[scan_id] = message
 
     def _run_pre_scan_check(
         self, reserved_scan: dict[str, Any], api_key: str | None
