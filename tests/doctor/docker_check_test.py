@@ -87,6 +87,29 @@ def testCheckDocker_whenUserNotPermitted_returnsErrorWithDockerGroupFix(
     assert result.fix is not None and "usermod -aG docker" in result.fix
 
 
+def testCheckDocker_whenNoDockerCliAndDaemonStopped_returnsNotRunning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker, installed=False, working=False)
+    mocker.patch("ostorlab.doctor.docker_check.shutil.which", return_value=None)
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.summary == "Docker is not running"
+
+
+def testCheckDocker_whenNoDockerCliAndSocketNotAllowed_returnsDockerGroupFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker, permitted=False, working=False)
+    mocker.patch("ostorlab.doctor.docker_check.shutil.which", return_value=None)
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.summary == "the current user is not allowed to use Docker"
+    assert result.fix is not None and "usermod -aG docker" in result.fix
+
+
 def testCheckDocker_whenArchNotSupported_returnsError(
     mocker: plugin.MockerFixture,
 ) -> None:
