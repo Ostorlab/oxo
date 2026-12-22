@@ -94,7 +94,7 @@ def doctor(
 ) -> None:
     """Check that this machine can run scans, and show how to fix what is missing.
 
-    Exits with code 1 when a problem blocks scans.
+    It only reports: it always exits with code 0, whatever it finds.
     """
     context = check.Context(
         api_key=config_manager.ConfigurationManager().api_key
@@ -109,5 +109,3 @@ def doctor(
         click.echo(json.dumps([result.to_dict() for result in results], indent=2))
     else:
         render(results)
-    if doctor_runner.has_errors(results) is True:
-        raise click.exceptions.Exit(1)

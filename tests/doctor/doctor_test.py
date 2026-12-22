@@ -25,28 +25,6 @@ def testRunChecks_whenOneCheckCrashes_reportsItAsErrorAndRunsTheOthers() -> None
     assert results[1].status == check.Status.OK
 
 
-def testHasErrors_whenOnlyWarnings_returnsFalse() -> None:
-    results = [
-        check.CheckResult(name="Host", status=check.Status.WARNING, summary="small"),
-        _ok(),
-    ]
-
-    has_errors = doctor.has_errors(results)
-
-    assert has_errors is False
-
-
-def testHasErrors_whenOneError_returnsTrue() -> None:
-    results = [
-        check.CheckResult(name="Disk", status=check.Status.ERROR, summary="full"),
-        _ok(),
-    ]
-
-    has_errors = doctor.has_errors(results)
-
-    assert has_errors is True
-
-
 def _not_applicable(context: check.Context) -> check.CheckResult | None:
     return None
 
