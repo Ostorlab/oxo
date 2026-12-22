@@ -357,3 +357,20 @@ def testCheckContainerNetwork_whenTwoBlockedEndpointsShareAHost_namesItOnceInThe
 
     assert result.fix is not None
     assert "blocks container traffic to 127.0.0.1:8765. " in result.fix
+
+
+def testCheckContainerNetwork_whenTwoUnreachableTargetsShareAHost_namesItOnceInTheFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    first = "https://intranet.example.com/a"
+    second = "https://intranet.example.com/b"
+    _mock_probes(
+        mocker, container_blocked={first, second}, host_blocked={first, second}
+    )
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(first, second))
+    )
+
+    assert result.fix is not None
+    assert "Open access from this machine to intranet.example.com:443." in result.fix
