@@ -30,8 +30,8 @@ def endpoints(context: check.Context) -> dict[str, str]:
 def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     """Check that every endpoint answers from this machine, and that HTTPS is not intercepted."""
     details = []
-    blocked = []
-    intercepted = []
+    blocked: list[str] = []
+    intercepted: list[str] = []
     urls = endpoints(context)
     # In parallel: behind a firewall that drops traffic, every probe waits for its timeout.
     with futures.ThreadPoolExecutor(max_workers=len(urls)) as executor:
@@ -41,10 +41,10 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
             details.append(f"✓ {name} ({network.host_port(url)})")
             continue
         details.append(f"✗ {name} ({network.host_port(url)}): {result.error}")
-        if result.tls_intercepted is True:
-            intercepted.append(network.host_port(url))
-        else:
-            blocked.append(network.host_port(url))
+        # A custom API and scanner API can share a host: name it once in the fix.
+        addresses = intercepted if result.tls_intercepted is True else blocked
+        if network.host_port(url) not in addresses:
+            addresses.append(network.host_port(url))
 
     if len(blocked) == 0 and len(intercepted) == 0:
         return check.CheckResult(
