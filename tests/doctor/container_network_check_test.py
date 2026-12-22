@@ -57,7 +57,7 @@ def testCheckContainerNetwork_whenAllReachable_returnsOk(
     )
 
     assert result.status == check.Status.OK
-    assert result.summary == "5 addresses reachable from containers"
+    assert result.summary == "6 addresses reachable from containers"
 
 
 def testCheckContainerNetwork_whenTargetBlockedOnlyForContainers_returnsFirewallError(
@@ -102,7 +102,7 @@ def testCheckContainerNetwork_whenAnEndpointIsUnreachableEverywhere_doesNotCount
     result = container_network_check.check_container_network(check.Context())
 
     assert result.status == check.Status.OK
-    assert result.summary == "3 of 4 addresses reachable from containers"
+    assert result.summary == "4 of 5 addresses reachable from containers"
     assert (
         "✗ Docker Hub registry: not reachable from this machine "
         "(the connection times out) nor from a container (the connection times out)"
@@ -313,7 +313,7 @@ def testCheckContainerNetwork_whenNotOnLinux_saysTheOverlapsAreNotChecked(
     result = container_network_check.check_container_network(check.Context())
 
     assert result.summary == (
-        "4 addresses reachable from containers, Docker network overlaps not checked"
+        "5 addresses reachable from containers, Docker network overlaps not checked"
     )
     assert (
         "Overlaps with the machine's networks not checked: Linux only."
@@ -341,7 +341,7 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
     )
 
     assert probe.call_args.args[0].count(endpoint) == 1
-    assert result.summary == "4 addresses reachable from containers"
+    assert result.summary == "5 addresses reachable from containers"
 
 
 def testCheckContainerNetwork_whenTwoBlockedEndpointsShareAHost_namesItOnceInTheFix(
