@@ -55,9 +55,8 @@ def testCheckDisk_whenBelowMinimum_returnsErrorWithFix(
     assert result.status == check.Status.ERROR
     assert result.summary == "18 GB free of 500 GB in /var/lib/docker"
     assert result.details == ["Scans need at least 30 GB free to download the agents."]
-    assert (
-        result.fix == "Free 12 GB on the disk holding /var/lib/docker, or grow it. "
-        "A scanner should have 250 GB for Docker images."
+    assert result.fix == (
+        "We recommend 250 GB for Docker images: free space on the disk holding /var/lib/docker, or grow it."
     )
 
 
@@ -72,10 +71,9 @@ def testCheckDisk_whenBelowRecommended_returnsWarning(
     assert result is not None
     assert result.status == check.Status.WARNING
     assert result.summary == "60 GB free of 500 GB in /var/lib/docker"
-    assert result.details == ["Large scans may need up to 100 GB free."]
+    assert result.details == []
     assert result.fix == (
-        "Free 40 GB on the disk holding /var/lib/docker, or grow it. "
-        "A scanner should have 250 GB for Docker images."
+        "We recommend 250 GB for Docker images: free space on the disk holding /var/lib/docker, or grow it."
     )
 
 
@@ -93,7 +91,7 @@ def testCheckDisk_whenDockerRootUnreadable_returnsWarning(
     assert result.status == check.Status.WARNING
     assert result.summary == "could not read the free space of /var/lib/docker"
     assert result.fix == (
-        "Check that the disk holding /var/lib/docker has at least 100 GB free: "
+        "We recommend 250 GB for Docker images: check the disk holding /var/lib/docker with "
         "df -h /var/lib/docker on the Docker host, or the disk image size in Docker Desktop settings."
     )
 
@@ -125,7 +123,7 @@ def testCheckDisk_whenDockerAnswersWithoutItsRootDir_returnsWarning(
     assert result.status == check.Status.WARNING
     assert result.summary == "Docker does not say where it stores its images"
     assert result.fix == (
-        "Check that the Docker data disk has at least 100 GB free: docker info shows the Docker Root Dir, "
-        "then df -h on it, or the disk image size in Docker Desktop settings."
+        "We recommend 250 GB for Docker images: docker info shows the Docker Root Dir, then df -h on it, "
+        "or the disk image size in Docker Desktop settings."
     )
     assert result.details == []
