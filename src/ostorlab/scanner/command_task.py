@@ -8,13 +8,22 @@ import subprocess
 import threading
 import time
 from typing import IO
-from typing import Any
+from typing import TypedDict
 
 # Guesses, not measured: long enough for network diagnostics, small enough to keep results readable.
 COMMAND_TIMEOUT = datetime.timedelta(seconds=300)
 MAX_OUTPUT_BYTES = 64 * 1024
 READ_CHUNK_BYTES = 64 * 1024
 READERS_GRACE = datetime.timedelta(seconds=1)
+
+
+class CommandResult(TypedDict):
+    exit_code: int | None
+    stdout: str
+    stderr: str
+    timed_out: bool
+    truncated: bool
+    duration_seconds: float
 
 
 def _drain(
@@ -51,7 +60,7 @@ def run_command(
     command: str,
     timeout: datetime.timedelta = COMMAND_TIMEOUT,
     max_output_bytes: int = MAX_OUTPUT_BYTES,
-) -> dict[str, Any]:
+) -> CommandResult:
     """Run the command with a shell and return its exit code and its output, capped per stream.
 
     Reader threads keep only the first bytes of each stream and discard the rest while the command
@@ -88,12 +97,12 @@ def run_command(
         except subprocess.TimeoutExpired:
             timed_out = True
             exit_code = None
-            _kill_group(process)
+        # The session belongs to this command only: kill what it left in the background too.
+        _kill_group(process)
         for reader in readers:
             reader.join(timeout=max(deadline - time.monotonic(), 0))
-        # A background child can keep the output open after the shell exits.
+        # A child that left the session can keep the output open after the shell exits.
         if any(reader.is_alive() for reader in readers):
-            _kill_group(process)
             # The margin lets each reader finish its last read before Popen closes the streams.
             join_deadline = readers_deadline + READERS_GRACE.total_seconds()
             for reader in readers:
@@ -109,5 +118,5 @@ def run_command(
     }
 
 
-def is_successful(result: dict[str, Any]) -> bool:
+def is_successful(result: CommandResult) -> bool:
     return result["exit_code"] == 0 and result["timed_out"] is False
