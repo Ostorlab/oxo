@@ -448,3 +448,23 @@ def testCheckDocker_whenARunningServiceNamesTheNetwork_doesNotReportIt(
     result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.OK
+
+
+def testCheckDocker_whenAServiceIsRemovedWhileListed_stillReportsTheOtherLeftovers(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    removed = _service(mocker, "mq_50", "50", "running")
+    removed.tasks.side_effect = errors.NotFound("service not found")
+    _mock_swarm(
+        mocker,
+        [removed, _service(mocker, "mq_40", "40", "failed")],
+        [_network(mocker, "ostorlab_local_network_40")],
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None
+    assert "docker service rm mq_40" in result.fix
+    assert "mq_50" not in result.fix
