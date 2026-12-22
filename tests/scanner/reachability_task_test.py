@@ -29,12 +29,10 @@ def _no_proxy_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.upper(), raising=False)
-    # On macOS and Windows urllib falls back to the system proxy settings without these variables.
+    # On macOS and Windows urllib falls back to the system proxy settings without these variables;
+    # their proxy_bypass already uses the environment whenever it holds a proxy.
     monkeypatch.setattr(
         urllib_request, "getproxies", urllib_request.getproxies_environment
-    )
-    monkeypatch.setattr(
-        urllib_request, "proxy_bypass", urllib_request.proxy_bypass_environment
     )
 
 
@@ -108,7 +106,7 @@ def testCheckTarget_whenBareHost_checksPorts80And443WithHttpOnOpenPorts(
         ("http", None),
     ]
     assert checks[1]["ok"] is False
-    assert "Connection refused" in checks[1]["error"]
+    assert "Connection refused" in str(checks[1]["error"])
     assert checks[3]["url"] == "https://10.0.0.1"
 
 
@@ -124,7 +122,7 @@ def testCheckTarget_whenDnsFails_reportsTheError(
     result = reachability_task.check_target("https://unknown.invalid")
 
     assert result["checks"][0]["ok"] is False
-    assert "Name or service not known" in result["checks"][0]["error"]
+    assert "Name or service not known" in str(result["checks"][0]["error"])
 
 
 def testRunReachability_whenPlatformReachable_succeedsEvenIfTargetsFail(
@@ -172,7 +170,7 @@ def testCheckTarget_whenUrlIsInvalidForHttpx_reportsAFailedHttpCheck(
     http_check = result["checks"][2]
     assert http_check["check"] == "http"
     assert http_check["ok"] is False
-    assert http_check["error"].startswith("InvalidURL: ")
+    assert str(http_check["error"]).startswith("InvalidURL: ")
 
 
 def testCheckTarget_whenUrlCannotBeParsed_reportsAFailedCheck() -> None:
@@ -180,7 +178,7 @@ def testCheckTarget_whenUrlCannotBeParsed_reportsAFailedCheck() -> None:
 
     assert result["target"] == "http://[::1"
     assert result["checks"][0]["ok"] is False
-    assert "Invalid IPv6 URL" in result["checks"][0]["error"]
+    assert "Invalid IPv6 URL" in str(result["checks"][0]["error"])
 
 
 def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
@@ -204,7 +202,7 @@ def testCheckTarget_whenHttpAnswerIsSlow_failsTheCheckAtTheDeadline(
 
     http_check = result["checks"][2]
     assert http_check["ok"] is False
-    assert http_check["error"].startswith("TimeoutError: ")
+    assert str(http_check["error"]).startswith("TimeoutError: ")
     assert http_check["duration_seconds"] < 2
     client.__exit__.assert_called_once()
 
@@ -236,7 +234,9 @@ def testRunReachability_whenTargetHostCannotBeEncoded_failsItsChecksAndKeepsTheO
         dns_and_tcp = [c for c in target["checks"] if c["check"] in ("dns", "tcp")]
         assert len(dns_and_tcp) > 0
         assert all(check["ok"] is False for check in dns_and_tcp)
-        assert all(check["error"].startswith("UnicodeError: ") for check in dns_and_tcp)
+        assert all(
+            str(check["error"]).startswith("UnicodeError: ") for check in dns_and_tcp
+        )
 
 
 def testCheckTarget_whenHostLabelIsEmpty_reportsFailedChecksWithoutRaising() -> None:
@@ -282,7 +282,7 @@ def testCheckTarget_whenDnsAnswerIsSlow_failsTheCheckAtTheDeadline(
 
     dns_check = result["checks"][0]
     assert dns_check["ok"] is False
-    assert dns_check["error"].startswith("TimeoutError: ")
+    assert str(dns_check["error"]).startswith("TimeoutError: ")
     assert dns_check["duration_seconds"] < 2
 
 
@@ -556,7 +556,7 @@ def testRunReachability_whenCertificateIsSelfSigned_failsThePlatformButNotTheTar
     assert target_check["status_code"] == 200
     platform_check = result["platform"][0]["checks"][2]
     assert platform_check["ok"] is False
-    assert "CERTIFICATE_VERIFY_FAILED" in platform_check["error"]
+    assert "CERTIFICATE_VERIFY_FAILED" in str(platform_check["error"])
     assert reachability_task.is_successful(result) is False
 
 
