@@ -111,7 +111,8 @@ def run(
     """Run the checks of a scan. Never raises: a check that fails is reported as a warning."""
     scan_id = request.get("id")
     results = []
-    checks: list[Callable[[], check.CheckResult]] = [
+    # A check that does not apply, e.g. the disk check when Docker does not answer, gives None.
+    checks: list[Callable[[], check.CheckResult | None]] = [
         lambda: check_agents(request, api_key, api_url),
         lambda: disk_check.check_disk(check.Context()),
         lambda: container_network_check.check_container_network(
@@ -121,7 +122,9 @@ def run(
     ]
     for run_check in checks:
         try:
-            results.append(run_check())
+            result = run_check()
+            if result is not None:
+                results.append(result)
         except Exception as e:
             logger.exception("A pre-scan check of scan %s could not run.", scan_id)
             results.append(
