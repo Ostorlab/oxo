@@ -147,6 +147,55 @@ def testProcessPendingTasks_whenClaimFails_skipsTheTask(
     assert _completions(runner) == []
 
 
+MALFORMED_RESPONSE_ERRORS = [
+    ValueError("Expecting value: line 1 column 1 (char 0)"),
+    AttributeError("'list' object has no attribute 'get'"),
+    IndexError("list index out of range"),
+]
+
+
+@pytest.mark.parametrize("error", MALFORMED_RESPONSE_ERRORS)
+def testProcessPendingTasks_whenClaimResponseIsMalformed_skipsTheTask(
+    mocker: plugin.MockerFixture, error: Exception
+) -> None:
+    run_command = mocker.patch.object(command_task, "run_command")
+    runner = _runner(
+        mocker,
+        tasks=[
+            {
+                "id": "9",
+                "kind": "COMMAND",
+                "status": "PENDING",
+                "payload": json.dumps({"command": "echo hi"}),
+            }
+        ],
+        claim_error=error,
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    run_command.assert_not_called()
+    assert _completions(runner) == []
+
+
+@pytest.mark.parametrize("error", MALFORMED_RESPONSE_ERRORS)
+def testProcessPendingTasks_whenFetchResponseIsNotParsable_runsNothing(
+    mocker: plugin.MockerFixture, error: Exception
+) -> None:
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = error
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    assert runner.execute.call_count == 1
+
+
 def testProcessPendingTasks_whenRunningRaises_completesTaskAsFailedWithTheError(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -316,7 +365,10 @@ def testProcessPendingTasks_whenPayloadHasUnexpectedShape_completesTaskAsFailed(
     completions = _completions(runner)
     assert completions[0]["taskId"] == 15
     assert completions[0]["succeeded"] is False
-    assert completions[0]["result"]["error"].startswith("AttributeError: ")
+    assert (
+        completions[0]["result"]["error"]
+        == "ValueError: The task payload must be a JSON object."
+    )
 
 
 def testProcessPendingTasks_whenTaskIdIsMalformed_skipsItAndRunsTheOthers(
@@ -521,6 +573,22 @@ def testProcessPendingTasks_whenCompletionIsRejected_doesNotRetry(
             base_runner.ResponseError("Task is not running", status_code=400)
         ],
     )
+    handler = task_handler.TaskHandler(
+        runner=runner,
+        platform_endpoints=PLATFORM_ENDPOINTS,
+        retry_wait=tenacity.wait_none(),
+    )
+
+    handler.process_pending_tasks()
+
+    assert len(_completions(runner)) == 1
+
+
+@pytest.mark.parametrize("error", MALFORMED_RESPONSE_ERRORS)
+def testProcessPendingTasks_whenCompletionResponseIsMalformed_doesNotRaise(
+    mocker: plugin.MockerFixture, error: Exception
+) -> None:
+    runner = _completing_runner(mocker, completion_errors=[error])
     handler = task_handler.TaskHandler(
         runner=runner,
         platform_endpoints=PLATFORM_ENDPOINTS,

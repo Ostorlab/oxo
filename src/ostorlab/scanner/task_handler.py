@@ -31,6 +31,16 @@ TRANSIENT_TRANSPORT_ERRORS = (
     httpx.ProxyError,
     httpx.RemoteProtocolError,
 )
+# ScannerAPIRunner.execute parses the body before checking it: a non-JSON 200 answer, like a proxy
+# error page, raises a ValueError, and a JSON body that is not an object or has an empty `errors`
+# list raises an AttributeError or an IndexError.
+API_ERRORS = (
+    base_runner.ResponseError,
+    httpx.HTTPError,
+    ValueError,
+    AttributeError,
+    IndexError,
+)
 
 
 class UnknownTaskKindError(exceptions.OstorlabError):
@@ -110,8 +120,7 @@ class TaskHandler:
             response = self._runner.execute(
                 request=scanner_tasks.ScannerTasksAPIRequest(statuses=[PENDING_STATUS])
             )
-        # A 200 answer with a non-JSON body, like a proxy error page, raises a ValueError.
-        except (base_runner.ResponseError, httpx.HTTPError, ValueError) as e:
+        except API_ERRORS as e:
             logger.debug("Failed to fetch the scanner tasks: %s", e)
             return []
         data = response.get("data") if isinstance(response, dict) else None
@@ -140,7 +149,7 @@ class TaskHandler:
             self._runner.execute(
                 request=scanner_tasks.ClaimScannerTaskAPIRequest(task_id=task_id)
             )
-        except (base_runner.ResponseError, httpx.HTTPError) as e:
+        except API_ERRORS as e:
             logger.info(
                 "Skipping scanner task %s, it could not be claimed: %s", task_id, e
             )
@@ -174,13 +183,15 @@ class TaskHandler:
                     result=_replace_nul(result),
                 ),
             )
-        except (base_runner.ResponseError, httpx.HTTPError) as e:
+        except API_ERRORS as e:
             logger.warning("Failed to complete scanner task %s: %s", task_id, e)
             return
         logger.info("Scanner task %s completed, succeeded: %s.", task_id, succeeded)
 
     def _run_task(self, task: dict[str, Any]) -> tuple[bool, Mapping[str, Any]]:
         payload = json.loads(task.get("payload") or "{}")
+        if isinstance(payload, dict) is False:
+            raise ValueError("The task payload must be a JSON object.")
         kind = task.get("kind")
         if kind == COMMAND_KIND:
             command = payload.get("command")
