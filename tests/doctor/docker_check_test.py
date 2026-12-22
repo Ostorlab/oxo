@@ -18,6 +18,9 @@ def _mock_requirements(
     permitted: bool = True,
     working: bool = True,
 ) -> None:
+    mocker.patch(
+        "ostorlab.doctor.docker_check.shutil.which", return_value="/usr/bin/docker"
+    )
     mocker.patch(f"{_CHECKER}.is_sys_arch_supported", return_value=arch)
     mocker.patch(f"{_CHECKER}.is_docker_installed", return_value=installed)
     mocker.patch(f"{_CHECKER}.is_user_permitted", return_value=permitted)
@@ -48,7 +51,20 @@ def testCheckDocker_whenSwarmManagerActive_returnsOk(
     assert result.summary == "Docker 27.3.1, swarm mode active"
 
 
-def testCheckDocker_whenDockerNotRunning_returnsErrorWithInstallFix(
+def testCheckDocker_whenDockerNotInstalled_returnsErrorWithInstallFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    mocker.patch("ostorlab.doctor.docker_check.shutil.which", return_value=None)
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.ERROR
+    assert result.summary == "Docker is not installed"
+    assert result.fix is not None and "install" in result.fix.lower()
+
+
+def testCheckDocker_whenDockerNotRunning_returnsErrorWithStartFix(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_requirements(mocker, installed=False)
@@ -57,7 +73,7 @@ def testCheckDocker_whenDockerNotRunning_returnsErrorWithInstallFix(
 
     assert result.status == check.Status.ERROR
     assert result.summary == "Docker is not running"
-    assert result.fix is not None and "install" in result.fix.lower()
+    assert result.fix is not None and "systemctl start docker" in result.fix
 
 
 def testCheckDocker_whenUserNotPermitted_returnsErrorWithDockerGroupFix(
@@ -126,3 +142,47 @@ def testCheckDocker_whenInfoFails_returnsErrorWithDetail(
 
     assert result.status == check.Status.ERROR
     assert result.details == ["socket closed"]
+
+
+def testCheckDocker_whenDockerDoesNotAnswer_returnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker, working=False)
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.ERROR
+    assert result.summary == "Docker does not answer"
+
+
+def testCheckDocker_whenSwarmLocked_returnsErrorWithUnlockFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    _mock_info(
+        mocker, {"ServerVersion": "27.3.1", "Swarm": {"LocalNodeState": "locked"}}
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.ERROR
+    assert result.fix is not None and "docker swarm unlock" in result.fix
+
+
+def testCheckDocker_whenSwarmInError_returnsErrorWithTheSwarmError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    _mock_info(
+        mocker,
+        {
+            "ServerVersion": "27.3.1",
+            "Swarm": {"LocalNodeState": "error", "Error": "manager unreachable"},
+        },
+    )
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.ERROR
+    assert result.summary == "Docker 27.3.1, swarm is in the error state"
+    assert "manager unreachable" in result.details
