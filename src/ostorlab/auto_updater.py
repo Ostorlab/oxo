@@ -30,6 +30,8 @@ class AutoUpdater:
 
     def __init__(self) -> None:
         self._python_version = self._get_python_version()
+        # Set when PyPI could not be read: no update found then does not mean up to date.
+        self.pypi_unreachable = False
 
     def is_running_in_official_docker_image(self) -> bool:
         """Whether oxo runs in the official ostorlab/oxo Docker image"""
@@ -125,6 +127,7 @@ class AutoUpdater:
             releases = response.json()["releases"]
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
             logger.warning("Could not fetch the oxo releases: %s", e)
+            self.pypi_unreachable = True
             return None
         if isinstance(releases, dict) is False:
             return None
