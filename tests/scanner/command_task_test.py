@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import tracemalloc
 
 import psutil
 import pytest
@@ -72,14 +73,19 @@ def testRunCommand_whenTheCommandCannotBeKilled_reportsTheTimeoutWithoutWaitingF
     )
 
     result = command_task.run_command(
-        command="echo started; exec sleep 8",
+        command="echo $$; exec sleep 30",
         timeout=datetime.timedelta(seconds=1),
     )
 
-    assert result["timed_out"] is True
-    assert result["exit_code"] is None
-    assert result["stdout"] == "started\n"
-    assert result["duration_seconds"] < 6
+    pid = int(result["stdout"])
+    try:
+        assert _is_dead_or_zombie(pid) is False
+        assert result["timed_out"] is True
+        assert result["exit_code"] is None
+        assert result["duration_seconds"] < 6
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
 
 
 def testRunCommand_whenTheScannerStops_killsTheCommandAndRaises(
@@ -143,11 +149,17 @@ def testRunCommand_whenOutputIsExactlyTheCap_isNotTruncated() -> None:
 
 
 def testRunCommand_whenOutputExceedsCap_neverStoresMoreThanTheCap() -> None:
-    result = command_task.run_command(
-        command="head -c 1000000 /dev/zero | tr '\\0' a; echo done >&2; exit 4",
-        max_output_bytes=10,
-    )
+    tracemalloc.start()
+    try:
+        result = command_task.run_command(
+            command="head -c 10000000 /dev/zero | tr '\\0' a; echo done >&2; exit 4",
+            max_output_bytes=10,
+        )
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
 
+    assert peak_bytes < 1_000_000
     assert result["stdout"] == "a" * 10
     assert result["stderr"] == "done\n"
     assert result["truncated"] is True

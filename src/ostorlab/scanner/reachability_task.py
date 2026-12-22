@@ -9,6 +9,8 @@ import socket
 import threading
 import time
 from collections.abc import Callable
+from collections.abc import Mapping
+from collections.abc import Sequence
 from concurrent import futures
 from typing import Any
 from typing import TypedDict
@@ -370,8 +372,8 @@ def _finished_or(
 
 
 def run_reachability(
-    platform_endpoints: dict[str, str],
-    targets: list[str],
+    platform_endpoints: Mapping[str, str],
+    targets: Sequence[str],
     stopped: threading.Event | None = None,
 ) -> ReachabilityResult:
     """Check the platform endpoints and the targets concurrently, until the task deadline or the stopped event.
