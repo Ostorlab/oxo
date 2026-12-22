@@ -277,3 +277,25 @@ def testDoctor_withoutScanner_doesNotSaveTheRun(
     runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
     _platform.return_value.execute.assert_not_called()
+
+
+def testDoctor_whenTheTokenFileIsCorrupt_stillExitsZero(
+    mocker: plugin.MockerFixture, _platform: Any
+) -> None:
+    mocker.patch(_RUN_CHECKS, return_value=[])
+    type(
+        mocker.patch(
+            "ostorlab.cli.doctor.doctor.config_manager.ConfigurationManager"
+        ).return_value
+    ).authorization_token = mocker.PropertyMock(
+        side_effect=json.JSONDecodeError("Expecting value", "", 0)
+    )
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli, ["scanner", "doctor", "--scanner-id", "scanner-1"]
+    )
+
+    assert result.exit_code == 0
+    assert "Could not save this run on Ostorlab (JSONDecodeError)." in result.output
+    _platform.return_value.execute.assert_not_called()

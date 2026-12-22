@@ -147,10 +147,14 @@ def _check_registration(
     registered_id = ((response.get("data") or {}).get("currentScanner") or {}).get(
         "scannerId"
     )
-    if (
-        registered_id is None
-        or str(registered_id).lower() != str(context.scanner_id).lower()
-    ):
+    if registered_id is None:
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.ERROR,
+            summary="the scanning engine does not know the scanner key as any scanner",
+            fix="Contact Ostorlab support with the scanner identifier.",
+        )
+    if str(registered_id).lower() != str(context.scanner_id).lower():
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,

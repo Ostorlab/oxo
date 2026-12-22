@@ -336,3 +336,21 @@ def testCheckAccount_whenTheAnswerIsNotAGraphqlAnswer_returnsUnreadable(
     assert result is not None
     assert result.summary == "could not read the scanner configuration"
     assert result.details == ["the answer is not a GraphQL answer"]
+
+
+def testCheckAccount_whenTheKeyBelongsToNoScanner_saysTheEngineDoesNotKnowIt(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.return_value = {
+        "data": {"currentScanner": None}
+    }
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert (
+        result.summary
+        == "the scanning engine does not know the scanner key as any scanner"
+    )

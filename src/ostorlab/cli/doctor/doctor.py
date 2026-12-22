@@ -80,12 +80,13 @@ def save_run(
     """
     if context.scanner_id is None:
         return "no scanner"
-    if (
-        context.api_key is None
-        and config_manager.ConfigurationManager().authorization_token is None
-    ):
-        return "no API key"
     try:
+        # In the try: a corrupt token file raises when read.
+        if (
+            context.api_key is None
+            and config_manager.ConfigurationManager().authorization_token is None
+        ):
+            return "no API key"
         response = authenticated_runner.AuthenticatedAPIRunner(
             api_key=context.api_key,
             endpoint=context.api_url,
@@ -98,8 +99,14 @@ def save_run(
                 hostname=socket.gethostname(),
             )
         )
-    # ValueError: a body that is not JSON, e.g. a proxy page answering 200.
-    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
+    # ValueError: a body or a token file that is not JSON. InvalidURL: a bad --api-url.
+    except (
+        api_runner.Error,
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        ValueError,
+        OSError,
+    ) as e:
         logger.debug("Could not save the doctor run: %s", e)
         return type(e).__name__
     run = ((response.get("data") or {}).get("addScannerDoctorRun") or {}).get(
