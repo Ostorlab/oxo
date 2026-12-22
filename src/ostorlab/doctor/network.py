@@ -9,10 +9,13 @@ import urllib.parse
 import docker
 import httpx
 from docker import errors
+from requests import exceptions as requests_exceptions
 
 from ostorlab import exceptions
 
 PROBE_TIMEOUT_SECONDS = 10
+# Added to the time the probe script can take at worst, for the container to start and stop.
+CONTAINER_MARGIN_SECONDS = 30
 # Small public image with curl, used to test the network as the scan agents see it.
 PROBE_IMAGE = "curlimages/curl:8.11.1"
 # Exit codes of curl, see https://curl.se/libcurl/c/libcurl-errors.html
@@ -132,14 +135,19 @@ def probe_from_container(
                 detach=True,
             )
             try:
-                container.wait()
+                # Bounded: without a timeout, a container that never ends would hang the doctor.
+                container.wait(
+                    timeout=len(urls) * PROBE_TIMEOUT_SECONDS * 2
+                    + CONTAINER_MARGIN_SECONDS
+                )
                 output = container.logs(stdout=True, stderr=True).decode(
                     errors="replace"
                 )
             finally:
                 container.remove(force=True)
-    except errors.DockerException as e:
-        raise ContainerProbeError(str(e)) from e
+    # docker-py lets the timeouts of its HTTP client through as requests errors.
+    except (errors.DockerException, requests_exceptions.RequestException) as e:
+        raise ContainerProbeError(str(e) or type(e).__name__) from e
 
     results = {}
     for line in output.splitlines():

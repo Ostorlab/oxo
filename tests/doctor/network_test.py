@@ -8,6 +8,7 @@ import httpx
 import pytest
 from docker import errors
 from pytest_mock import plugin
+from requests import exceptions as requests_exceptions
 
 from ostorlab.doctor import network
 
@@ -101,6 +102,8 @@ def testProbeFromContainer_whenAUrlHasNoResult_raisesWithTheOutput(
 def testProbeFromHost_whenTheProxySchemeIsNotSupported_returnsUnreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    for name in ("https_proxy", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "ftp://proxy.example.com:3128")
 
     result = network.probe_from_host("https://api.example.com/graphql")
@@ -143,3 +146,17 @@ def testProbeFromHost_whenServerAnswers_returnsTheStatusCode(
 
     assert result.reachable is True
     assert result.status_code == 403
+
+
+def testProbeFromContainer_whenTheContainerNeverEnds_raisesAndRemovesIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    client = _mock_container(mocker, b"")
+    container = client.containers.run.return_value
+    container.wait.side_effect = requests_exceptions.ReadTimeout("read timed out")
+
+    with pytest.raises(network.ContainerProbeError, match="read timed out"):
+        network.probe_from_container(["https://api.example.com/", "http://10.0.0.5/"])
+
+    assert container.wait.call_args.kwargs["timeout"] == 2 * 20 + 30
+    container.remove.assert_called_once_with(force=True)
