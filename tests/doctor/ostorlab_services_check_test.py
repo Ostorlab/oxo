@@ -18,7 +18,7 @@ def testCheckOstorlabServices_whenAllReachable_returnsOk(
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert result.status == check.Status.OK
-    assert result.summary == "4 endpoints reachable"
+    assert result.summary == "5 endpoints reachable"
 
 
 def testCheckOstorlabServices_whenOneBlockedAndOneIntercepted_listsBothFixes(
@@ -43,7 +43,7 @@ def testCheckOstorlabServices_whenOneBlockedAndOneIntercepted_listsBothFixes(
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "2 of 4 endpoints not reachable"
+    assert result.summary == "2 of 5 endpoints not reachable"
     assert result.fix is not None
     assert "Allow outbound HTTPS to registry-1.docker.io:443" in result.fix
     assert "Exclude scanner.ostorlab.co:443 from HTTPS inspection" in result.fix
