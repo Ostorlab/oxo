@@ -12,7 +12,7 @@ from ostorlab.doctor import check
 NAME = "Disk"
 GIB = 1024**3
 # Below this, agent images cannot be downloaded and scans cannot start.
-MIN_FREE_GIB = 30
+MIN_FREE_GIB = 90
 # Below this, the images of a large scan may not fit next to the ones already downloaded.
 RECOMMENDED_FREE_GIB = 100
 # Space a scanner should have where Docker stores its images: the only number shown to the user.
