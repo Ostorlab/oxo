@@ -117,7 +117,7 @@ def _check_registration(
     )
     if (
         registered_id is None
-        or str(registered_id).lower() != context.scanner_id.lower()
+        or str(registered_id).lower() != str(context.scanner_id).lower()
     ):
         return check.CheckResult(
             name=NAME,
