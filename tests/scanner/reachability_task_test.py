@@ -720,6 +720,80 @@ def testCheckTarget_whenHostIsABracketedIpv6_resolvesTheAddressInside(
     assert result["checks"][2]["url"] == "http://[::1]"
 
 
+def testCheckTarget_whenHostIsAnIpv6WithoutBrackets_checksPorts80And443(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+
+    result = reachability_task.check_target("fd00::5")
+
+    assert [check.get("port") for check in result["checks"]] == [
+        None,
+        80,
+        None,
+        443,
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    "target, host", [("db.internal:5432", "db.internal"), ("[fd00::5]:5432", "fd00::5")]
+)
+def testCheckTarget_whenHostHasAPort_connectsOnlyToThatPort(
+    mocker: plugin.MockerFixture, target: str, host: str
+) -> None:
+    _mock_network(mocker)
+    getaddrinfo = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 0))],
+    )
+
+    result = reachability_task.check_target(target)
+
+    assert result["target"] == target
+    assert getaddrinfo.call_args.args[0] == host
+    assert [
+        (check["check"], check["ok"], check.get("port")) for check in result["checks"]
+    ] == [("dns", True, None), ("tcp", True, 5432)]
+
+
+def testCheckTarget_whenPortIsOutOfRange_failsWithoutProbing(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    create_connection = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.create_connection"
+    )
+
+    result = reachability_task.check_target("db.internal:70000")
+
+    create_connection.assert_not_called()
+    assert [
+        (check["check"], check["ok"], check["error"]) for check in result["checks"]
+    ] == [("tcp", False, "ValueError: Port 70000 is out of range.")]
+
+
+def testCheckTarget_whenHostHasSeveralAddresses_triesThemInTheOrderOfTheResolver(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_network(mocker)
+    mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.getaddrinfo",
+        return_value=[
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))
+            for address in ("10.0.0.9", "10.0.0.5", "10.0.0.9")
+        ],
+    )
+    create_connection = mocker.patch(
+        "ostorlab.scanner.reachability_task.socket.create_connection"
+    )
+
+    result = reachability_task.check_target("db.internal:5432")
+
+    assert result["checks"][0]["addresses"] == ["10.0.0.9", "10.0.0.5"]
+    create_connection.assert_called_once_with(("10.0.0.9", 5432), timeout=mocker.ANY)
+
+
 def testRunReachability_whenNoPlatformEndpoint_isNotSuccessful(
     mocker: plugin.MockerFixture,
 ) -> None:
