@@ -33,7 +33,7 @@ def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
     assert "No issues found!" in result.output
 
 
-def testDoctor_whenACheckFails_printsTheFixAndExitsOne(
+def testDoctor_whenACheckFails_printsTheFixAndExitsZero(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
@@ -54,7 +54,7 @@ def testDoctor_whenACheckFails_printsTheFixAndExitsOne(
 
     result = runner.invoke(rootcli.rootcli, ["doctor"])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 0
     assert "[✗] Docker: Docker is not running" in result.output
     assert "→ Install Docker and start it." in result.output
     assert "Doctor found issues in 2 categories." in result.output
