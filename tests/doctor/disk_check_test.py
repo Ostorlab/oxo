@@ -37,6 +37,7 @@ def testCheckDisk_whenEnoughSpace_returnsOk(mocker: plugin.MockerFixture) -> Non
 
     result = disk_check.check_disk(check.Context())
 
+    assert result is not None
     assert result.status == check.Status.OK
     assert result.summary == "200 GB free of 500 GB in /var/lib/docker"
 
@@ -49,6 +50,7 @@ def testCheckDisk_whenBelowMinimum_returnsErrorWithFix(
 
     result = disk_check.check_disk(check.Context())
 
+    assert result is not None
     assert result.status == check.Status.ERROR
     assert (
         result.fix == "Free 12 GB on the disk holding /var/lib/docker, or grow it. "
@@ -64,6 +66,7 @@ def testCheckDisk_whenBelowRecommended_returnsWarning(
 
     result = disk_check.check_disk(check.Context())
 
+    assert result is not None
     assert result.status == check.Status.WARNING
 
 
@@ -77,11 +80,14 @@ def testCheckDisk_whenDockerRootUnreadable_returnsWarning(
 
     result = disk_check.check_disk(check.Context())
 
+    assert result is not None
     assert result.status == check.Status.WARNING
     assert result.summary == "could not read the free space of /var/lib/docker"
+    assert result.fix is not None and "df -h /var/lib/docker" in result.fix
+    assert "docker system df" not in result.fix
 
 
-def testCheckDisk_whenDockerDoesNotAnswer_returnsWarning(
+def testCheckDisk_whenDockerDoesNotAnswer_isLeftOut(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
@@ -91,4 +97,4 @@ def testCheckDisk_whenDockerDoesNotAnswer_returnsWarning(
 
     result = disk_check.check_disk(check.Context())
 
-    assert result.status == check.Status.WARNING
+    assert result is None
