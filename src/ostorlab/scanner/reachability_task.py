@@ -231,9 +231,14 @@ def _check_url(url: str, is_platform: bool) -> list[Check]:
     if host is None:
         return [_failed("dns", time.monotonic(), ValueError(f"No host in {url}."))]
     try:
-        port = parsed.port or DEFAULT_PORTS.get(parsed.scheme)
+        port = parsed.port
     except ValueError as e:
         return [_failed("tcp", time.monotonic(), e)]
+    if port is None:
+        port = DEFAULT_PORTS.get(parsed.scheme)
+    # httpx would request the default port of the scheme instead.
+    elif port == 0:
+        return [_port_out_of_range(port)]
     # Scans connect to their targets directly, so only the platform goes through the environment proxy.
     proxy = _proxy_url(parsed.scheme, host, port) if is_platform is True else None
     checks = []
@@ -255,10 +260,14 @@ def _without_brackets(host: str) -> str:
     return host[1:-1] if host.startswith("[") and host.endswith("]") else host
 
 
+def _port_out_of_range(port: int) -> Check:
+    error = ValueError(f"Port {port} is out of range.")
+    return _failed("tcp", time.monotonic(), error)
+
+
 def _check_port(host: str, port: int) -> list[Check]:
-    if port > MAX_PORT:
-        error = ValueError(f"Port {port} is out of range.")
-        return [_failed("tcp", time.monotonic(), error)]
+    if port == 0 or port > MAX_PORT:
+        return [_port_out_of_range(port)]
     dns_check = _check_dns(host)
     return [dns_check, _check_tcp(dns_check, port)]
 

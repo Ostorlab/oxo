@@ -1,5 +1,6 @@
 """Unit tests for the command task runner."""
 
+import contextlib
 import datetime
 import errno
 import os
@@ -168,16 +169,17 @@ def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsOnceTheS
         timeout=datetime.timedelta(seconds=25),
     )
 
-    escaped_pid_line, started = result["stdout"].splitlines()
-    escaped_pid = int(escaped_pid_line)
+    output = result["stdout"].splitlines()
+    escaped_pid = int(output[0])
     try:
+        assert output[1:] == ["started"]
         assert _is_dead_or_zombie(escaped_pid) is False
-        assert started == "started"
         assert result["exit_code"] == 0
         assert result["timed_out"] is False
         assert result["duration_seconds"] < 15
     finally:
-        os.kill(escaped_pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(escaped_pid, signal.SIGKILL)
 
 
 def testRunCommand_whenWaitRaises_killsTheCommandBeforeRaising(
