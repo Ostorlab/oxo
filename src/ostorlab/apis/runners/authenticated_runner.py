@@ -88,6 +88,7 @@ class AuthenticatedAPIRunner(runner.APIRunner):
                 proxy=self._proxy,
                 verify=self._verify,
                 endpoint=endpoints.token_endpoint(self._endpoint),
+                timeout=self._timeout,
             )
             response = login_api_runner.login_user()
 
