@@ -1,6 +1,9 @@
 """Unit tests for running the doctor checks."""
 
 import functools
+import logging
+
+import pytest
 
 from ostorlab.doctor import check
 from ostorlab.doctor import doctor
@@ -57,3 +60,14 @@ def testRunChecks_whenACheckCrashesWithoutMessage_reportsTheExceptionType() -> N
     results = doctor.run_checks(check.Context(), checks)
 
     assert results[0].details == ["AssertionError"]
+
+
+def testRunChecks_whenACheckCrashes_logsTheTracebackOnlyAtDebugLevel(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="ostorlab.doctor.doctor")
+
+    doctor.run_checks(check.Context(), [_crash])
+
+    assert [record.levelno for record in caplog.records] == [logging.DEBUG]
+    assert caplog.records[0].exc_info is not None
