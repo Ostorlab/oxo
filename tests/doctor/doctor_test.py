@@ -12,6 +12,7 @@ from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import doctor
 from ostorlab.doctor import host_size_check
+from ostorlab.doctor import logs_check
 from ostorlab.doctor import ostorlab_services_check
 
 
@@ -115,3 +116,9 @@ def testDefaultChecks_always_includesTheAccountCheck() -> None:
     checks = doctor.DEFAULT_CHECKS
 
     assert account_check.check_account in checks
+
+
+def testDefaultChecks_always_includesTheLogsCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert logs_check.check_logs in checks

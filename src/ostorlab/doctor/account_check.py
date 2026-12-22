@@ -167,12 +167,14 @@ def _check_registration(
     ) as e:
         return _unreachable_scanning_engine(e)
 
-    data: Any = _or_default(response.get("data"), {})
-    current: Any = (
-        _or_default(data.get("currentScanner"), {})
-        if isinstance(data, dict) is True
-        else None
-    )
+    # Only currentScanner null means the key is unknown: a missing data or key is a mangled answer, e.g. a
+    # proxy page answering {"message": "blocked"}.
+    data: Any = response.get("data")
+    if isinstance(data, dict) is False or ("currentScanner" in data) is False:
+        return _unreachable_scanning_engine(
+            ValueError("the answer is not a GraphQL answer")
+        )
+    current: Any = _or_default(data["currentScanner"], {})
     if isinstance(current, dict) is False:
         return _unreachable_scanning_engine(
             ValueError("the answer is not a GraphQL answer")

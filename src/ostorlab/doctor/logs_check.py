@@ -156,7 +156,10 @@ def _write_failed(error: Exception) -> check.CheckResult:
     # when oauth2.googleapis.com cannot be reached.
     credential_refused = isinstance(
         error, google_auth_exceptions.TransportError
-    ) is False and isinstance(error, google_auth_exceptions.GoogleAuthError)
+    ) is False and isinstance(
+        error,
+        (google_auth_exceptions.GoogleAuthError, google_api_exceptions.ClientError),
+    )
     if isinstance(error, ValueError) is True:
         fix = "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner identifier."
     elif credential_refused is True:

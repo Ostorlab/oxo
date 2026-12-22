@@ -7,6 +7,7 @@ from unittest import mock
 
 import httpx
 import pytest
+from google.api_core import exceptions as google_api_exceptions
 from google.auth import exceptions as google_auth_exceptions
 from pytest_mock import plugin
 
@@ -241,3 +242,22 @@ def testCheckLogs_whenTheCredentialCannotBeRead_saysSoInsteadOfRefused(
         "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner "
         "identifier."
     )
+
+
+def testCheckLogs_whenTheLoggingApiRefusesTheCredential_saysItIsRefused(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_credential(mocker, _CREDENTIAL)
+    _, client = _mock_gcp(mocker)
+    client.return_value.logger.return_value.log_text.side_effect = (
+        google_api_exceptions.Forbidden(
+            "Permission denied on logging.logEntries.create"
+        )
+    )
+
+    result = logs_check.check_logs(CONTEXT)
+
+    assert result is not None
+    assert result.details[-1] == "Forbidden"
+    assert result.fix is not None
+    assert "credential of this scanner is refused" in result.fix

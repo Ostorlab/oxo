@@ -397,3 +397,22 @@ def testCheckAccount_whenTheRunnerFailsOnABodyThatIsNotAnObject_returnsUnreadabl
     assert result is not None
     assert result.summary == "could not read the scanner configuration"
     assert result.details == ["the answer is not a GraphQL answer"]
+
+
+@pytest.mark.parametrize(
+    "answer", [{"message": "blocked"}, {}, {"data": {}}, {"data": None}]
+)
+def testCheckAccount_whenTheScanningEngineAnswerHasNoCurrentScanner_returnsWarning(
+    mocker: plugin.MockerFixture, _scanning_engine: Any, answer: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.return_value = answer
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert (
+        result.summary
+        == "could not confirm the scanner registration with the scanning engine"
+    )

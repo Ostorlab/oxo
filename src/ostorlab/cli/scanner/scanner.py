@@ -275,14 +275,6 @@ def scanner(
         raise click.exceptions.Exit(2)
 
     api_key = config_manager.ConfigurationManager().api_key or ctx.obj.get("api_key")
-    saved_credentials.save(
-        saved_credentials.SavedCredentials(
-            scanner_id=scanner_id,
-            api_key=api_key,
-            api_url=api_url,
-            scanner_url=scanner_url,
-        )
-    )
     gcp_logging_credential = ctx.obj.get("gcp_logging_credential")
     if gcp_logging_credential is None and api_key is not None:
         gcp_logging_credential = _fetch_scan_logging_credential(
@@ -290,6 +282,15 @@ def scanner(
         )
     snapshot_settings = _load_snapshot_settings(
         snapshot_bucket, snapshot_service_account
+    )
+    # After the option checks: a rejected command must not replace the scanner that runs on this machine.
+    saved_credentials.save(
+        saved_credentials.SavedCredentials(
+            scanner_id=scanner_id,
+            api_key=api_key,
+            api_url=api_url,
+            scanner_url=scanner_url,
+        )
     )
     scanner_log_file = log_file if persist_logs is True else None
     scanner_log_level = logging.getLevelNamesMapping()[log_level.upper()]
