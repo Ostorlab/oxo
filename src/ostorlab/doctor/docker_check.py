@@ -8,8 +8,67 @@ from docker import errors
 
 from ostorlab.cli import docker_requirements_checker
 from ostorlab.doctor import check
+from ostorlab.runtimes.local import runtime as local_runtime
 
 NAME = "Docker"
+UNIVERSE_LABEL = "ostorlab.universe"
+# A task in one of these states belongs to a scan that runs or is starting, e.g. still pulling its images.
+_ALIVE_TASK_STATES = {
+    "new",
+    "allocated",
+    "pending",
+    "assigned",
+    "accepted",
+    "preparing",
+    "ready",
+    "starting",
+    "running",
+}
+
+
+def _leftovers(client: docker.DockerClient) -> tuple[list[str], list[str]]:
+    """Services and networks that earlier scans left behind. Nothing of a scan that runs now.
+
+    Returns:
+        The names of the services of the scans with no running task, and the scan networks with nothing running.
+        Both are empty when Docker cannot list them.
+    """
+    try:
+        services_by_universe: dict[str, list[str]] = {}
+        alive_universes = set()
+        for service in client.services.list(filters={"label": UNIVERSE_LABEL}):
+            labels = (service.attrs.get("Spec") or {}).get("Labels") or {}
+            universe = str(labels.get(UNIVERSE_LABEL))
+            services_by_universe.setdefault(universe, []).append(str(service.name))
+            for task in service.tasks():
+                if (task.get("Status") or {}).get("State") in _ALIVE_TASK_STATES:
+                    alive_universes.add(universe)
+        networks = client.networks.list(names=[local_runtime.NETWORK_PREFIX])
+    except errors.DockerException:
+        return [], []
+    dead_services = [
+        name
+        for universe, names in services_by_universe.items()
+        if universe not in alive_universes
+        for name in names
+    ]
+    prefix = f"{local_runtime.NETWORK_PREFIX}_"
+    orphan_networks = [
+        str(network.name)
+        for network in networks
+        if str(network.name).startswith(prefix) is True
+        and str(network.name)[len(prefix) :] not in alive_universes
+    ]
+    return dead_services, orphan_networks
+
+
+def _leftovers_fix(dead_services: list[str], orphan_networks: list[str]) -> str:
+    commands = []
+    if len(dead_services) > 0:
+        commands.append(f"docker service rm {' '.join(dead_services)}")
+    if len(orphan_networks) > 0:
+        commands.append(f"docker network rm {' '.join(orphan_networks)}")
+    return "Remove what earlier scans left behind: " + "; ".join(commands)
 
 
 def check_docker(context: check.Context) -> check.CheckResult:
@@ -58,6 +117,7 @@ def check_docker(context: check.Context) -> check.CheckResult:
     try:
         with contextlib.closing(docker.from_env()) as client:
             info = client.info()
+            dead_services, orphan_networks = _leftovers(client)
     except errors.DockerException as e:
         return check.CheckResult(
             name=NAME,
@@ -105,6 +165,18 @@ def check_docker(context: check.Context) -> check.CheckResult:
             summary=f"Docker {version}, this node is not a swarm manager",
             details=details,
             fix="Run the scanner on a swarm manager node, or leave the swarm: docker swarm leave",
+        )
+    if len(dead_services) > 0 or len(orphan_networks) > 0:
+        if len(dead_services) > 0:
+            details.append(f"Services of finished scans: {', '.join(dead_services)}")
+        if len(orphan_networks) > 0:
+            details.append(f"Networks of finished scans: {', '.join(orphan_networks)}")
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.WARNING,
+            summary=f"Docker {version}, swarm mode active, earlier scans left services or networks behind",
+            details=details,
+            fix=_leftovers_fix(dead_services, orphan_networks),
         )
     return check.CheckResult(
         name=NAME,
