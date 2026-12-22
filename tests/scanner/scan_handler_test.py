@@ -1,5 +1,6 @@
 """Unit tests for scan handler module."""
 
+import contextlib
 import json
 import threading
 from typing import Any
@@ -722,11 +723,23 @@ def testHandleMessages_whenScannerTasksAreOnlyBeingFetched_updates(
     )
     mocker.patch.object(auto_updater.AutoUpdater, "install_version", return_value=True)
     mocker.patch.object(auto_updater.AutoUpdater, "restart", side_effect=SystemExit)
+    fetching = threading.Event()
     fetched = threading.Event()
 
     def _fetch_tasks(request: Any) -> dict[str, Any]:
+        fetching.set()
         fetched.wait(timeout=5)
         return {"data": {"scannerTasks": []}}
+
+    pause = task_handler.TaskHandler.pause
+
+    def _pause_during_the_fetch(
+        paused_handler: task_handler.TaskHandler,
+    ) -> contextlib.AbstractContextManager[bool]:
+        assert fetching.wait(timeout=5) is True
+        return pause(paused_handler)
+
+    mocker.patch.object(task_handler.TaskHandler, "pause", _pause_during_the_fetch)
 
     tasks_runner = mocker.MagicMock()
     tasks_runner.execute.side_effect = _fetch_tasks

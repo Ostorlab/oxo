@@ -242,6 +242,32 @@ def testProcessPendingTasks_whenFetchFails_runsNothing(
     runner.execute.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        json.JSONDecodeError("Expecting value", "<html>", 0),
+        ["unexpected"],
+        {"data": ["unexpected"]},
+        {"data": {"scannerTasks": {"id": "1"}}},
+    ],
+)
+def testProcessPendingTasks_whenFetchResponseIsMalformed_runsNothing(
+    mocker: plugin.MockerFixture, response: Any
+) -> None:
+    runner = mocker.MagicMock()
+    if isinstance(response, Exception):
+        runner.execute.side_effect = response
+    else:
+        runner.execute.return_value = response
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.process_pending_tasks()
+
+    runner.execute.assert_called_once()
+
+
 def testPoll_whenPreviousBatchStillRuns_doesNotStartAnotherWorker(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -397,6 +423,10 @@ def _reachability_task(task_id: str, targets: Any) -> dict[str, Any]:
         {"host": "example.com"},
         ["example.com", ""],
         ["   "],
+        "",
+        0,
+        {},
+        False,
     ],
 )
 def testProcessPendingTasks_whenReachabilityTargetsAreNotAListOfStrings_completesTaskAsFailed(

@@ -5,6 +5,7 @@ import json
 import logging
 import threading
 from collections.abc import Iterator
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -109,10 +110,15 @@ class TaskHandler:
             response = self._runner.execute(
                 request=scanner_tasks.ScannerTasksAPIRequest(statuses=[PENDING_STATUS])
             )
-        except (base_runner.ResponseError, httpx.HTTPError) as e:
+        # A 200 answer with a non-JSON body, like a proxy error page, raises a ValueError.
+        except (base_runner.ResponseError, httpx.HTTPError, ValueError) as e:
             logger.debug("Failed to fetch the scanner tasks: %s", e)
             return []
-        tasks = (response.get("data") or {}).get("scannerTasks") or []
+        data = response.get("data") if isinstance(response, dict) else None
+        tasks = data.get("scannerTasks") if isinstance(data, dict) else None
+        if not isinstance(tasks, list):
+            logger.warning("Ignoring malformed scanner tasks response %r.", response)
+            return []
         valid_tasks = []
         for task in tasks:
             if isinstance(task, dict) is False:
@@ -173,17 +179,19 @@ class TaskHandler:
             return
         logger.info("Scanner task %s completed, succeeded: %s.", task_id, succeeded)
 
-    def _run_task(self, task: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+    def _run_task(self, task: dict[str, Any]) -> tuple[bool, Mapping[str, Any]]:
         payload = json.loads(task.get("payload") or "{}")
         kind = task.get("kind")
         if kind == COMMAND_KIND:
             command = payload.get("command")
             if isinstance(command, str) is False or command.strip() == "":
                 raise ValueError("The command must be a non-empty string.")
-            result = command_task.run_command(command=command)
-            return command_task.is_successful(result), result
+            command_result = command_task.run_command(command=command)
+            return command_task.is_successful(command_result), command_result
         if kind == REACHABILITY_KIND:
-            targets = payload.get("targets") or []
+            targets = payload.get("targets")
+            if targets is None:
+                targets = []
             if isinstance(targets, list) is False or any(
                 isinstance(target, str) is False or target.strip() == ""
                 for target in targets
@@ -191,8 +199,11 @@ class TaskHandler:
                 raise ValueError(
                     "The reachability targets must be a list of non-empty strings."
                 )
-            result = reachability_task.run_reachability(
+            reachability_result = reachability_task.run_reachability(
                 platform_endpoints=self._platform_endpoints, targets=targets
             )
-            return reachability_task.is_successful(result), result
+            return (
+                reachability_task.is_successful(reachability_result),
+                reachability_result,
+            )
         raise UnknownTaskKindError(f"Unknown scanner task kind {kind!r}.")
