@@ -2,9 +2,9 @@
 
 import logging
 from typing import Any
+from typing import Optional
 
 import httpx
-from typing import Optional
 
 from ostorlab.apis import add_scanner_state
 from ostorlab.apis import report_scan_problem
