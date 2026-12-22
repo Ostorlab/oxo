@@ -79,3 +79,4 @@ def testCheckOstorlabServices_whenTwoBlockedEndpointsShareAHost_namesItOnceInThe
 
     assert result.fix is not None
     assert "Allow outbound HTTPS to 127.0.0.1:8443. " in result.fix
+    assert result.summary == "2 of 5 endpoints not reachable"

@@ -80,6 +80,9 @@ def check_account(context: check.Context) -> check.CheckResult | None:
     # ValueError: a body that is not JSON, e.g. a proxy page answering 200. InvalidURL: a bad --api-url.
     except (api_runner.Error, httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
         return _unreadable(_error_detail(e))
+    except AttributeError:
+        # The runner reads "errors" from the body: JSON that is not an object, e.g. [] or null, fails there.
+        return _unreadable("the answer is not a GraphQL answer")
 
     # A proxy can answer 200 with JSON that is not a GraphQL answer, e.g. [] or {"message": "blocked"}.
     data: Any = response.get("data") if isinstance(response, dict) is True else None

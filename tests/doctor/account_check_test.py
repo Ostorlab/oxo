@@ -236,3 +236,15 @@ def testCheckAccount_whenTheAnswerIsNotAGraphqlAnswer_returnsUnreadable(
     assert result is not None
     assert result.summary == "could not read the scanner configuration"
     assert result.details == ["the answer is not a GraphQL answer"]
+
+
+def testCheckAccount_whenTheRunnerFailsOnABodyThatIsNotAnObject_returnsUnreadable(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_response(mocker, AttributeError("'list' object has no attribute 'get'"))
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.summary == "could not read the scanner configuration"
+    assert result.details == ["the answer is not a GraphQL answer"]
