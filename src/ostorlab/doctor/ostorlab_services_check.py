@@ -60,6 +60,10 @@ class Service:
         return f"{self.host}:{self.port}"
 
 
+def _services(count: int, kind: str = "") -> str:
+    return f"{count} {kind}service{'' if count == 1 else 's'}"
+
+
 def endpoints(context: check.Context) -> dict[str, str]:
     """The Ostorlab endpoints every scan needs, by name. Also tested from a container by the container network
     check."""
@@ -169,6 +173,11 @@ def _platform_services(context: check.Context) -> list[Service] | None:
                 )
         except (KeyError, TypeError, ValueError):
             logger.debug("Skipping a host the platform gave in an unknown shape.")
+    # The platform can list a host twice, e.g. for two purposes: probe and show it once.
+    unique: dict[str, Service] = {}
+    for service in services:
+        unique.setdefault(service.address, service)
+    services = list(unique.values())
     if len(services) == 0:
         return None
     # The endpoints this scanner is configured with may differ from the platform defaults.
@@ -230,7 +239,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         return check.CheckResult(
             name=NAME,
             status=check.Status.OK,
-            summary=f"{len(services)} services reachable",
+            summary=f"{_services(len(services))} reachable",
             details=details,
         )
     fixes = []
@@ -255,14 +264,14 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
-            summary=f"{len(ostorlab_blocked)} Ostorlab services not reachable",
+            summary=f"{_services(len(ostorlab_blocked), 'Ostorlab ')} not reachable",
             details=details,
             fix=" ".join(fixes),
         )
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
-        summary=f"{len(third_party_blocked)} third-party services not reachable, some agents will find less",
+        summary=f"{_services(len(third_party_blocked), 'third-party ')} not reachable, some agents will find less",
         details=details,
         fix=" ".join(fixes),
     )

@@ -225,3 +225,19 @@ def testCheckLogs_whenTheTokenFileIsCorrupt_returnsWarning(
     assert result is not None
     assert result.status == check.Status.WARNING
     assert result.fix == "Fix the Account check first."
+
+
+def testCheckLogs_whenTheCredentialCannotBeRead_saysSoInsteadOfRefused(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_credential(mocker, "not json")
+
+    result = logs_check.check_logs(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details[-1] == "JSONDecodeError"
+    assert result.fix == (
+        "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner "
+        "identifier."
+    )

@@ -152,7 +152,7 @@ def testCheckOstorlabServices_whenOnlyAThirdPartyIsBlocked_returnsWarning(
     assert result.status == check.Status.WARNING
     assert (
         result.summary
-        == "1 third-party services not reachable, some agents will find less"
+        == "1 third-party service not reachable, some agents will find less"
     )
 
 
@@ -165,7 +165,7 @@ def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
     result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "1 Ostorlab services not reachable"
+    assert result.summary == "1 Ostorlab service not reachable"
     assert result.fix is not None
     assert "bus.example.com:30222, api.osv.dev:443" in result.fix
 
@@ -196,7 +196,7 @@ def testCheckOstorlabServices_whenThePlatformIsUnreachable_usesTheBuiltInList(
     result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "1 Ostorlab services not reachable"
+    assert result.summary == "1 Ostorlab service not reachable"
 
 
 def testCheckOstorlabServices_withAHostInAnUnknownShape_skipsIt(
@@ -376,3 +376,16 @@ def testCheckOstorlabServices_withAHostOfAnUnsupportedPortOrScheme_skipsIt(
 
     assert all(str(host["host"]) not in url for url in probed)
     assert result.status == check.Status.OK
+
+
+def testCheckOstorlabServices_whenThePlatformListsAHostTwice_probesAndShowsItOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, [_PLATFORM_HOSTS[0], _PLATFORM_HOSTS[0]])
+    probed = _mock_probes(mocker)
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert len([url for url in probed if "api.ostorlab.co" in url]) == 1
+    assert len([line for line in result.details if "Ostorlab API (" in line]) == 1
+    assert result.summary == "5 services reachable"
