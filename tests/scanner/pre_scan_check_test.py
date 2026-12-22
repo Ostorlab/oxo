@@ -79,8 +79,12 @@ def testRun_whenACheckCrashes_returnsAWarningAndRunsTheOthers(
 
     results = pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
 
-    assert results[0].status == check.Status.WARNING
-    assert [result.status for result in results[1:]] == [check.Status.OK] * 3
+    assert [result.status for result in results] == [
+        check.Status.OK,
+        check.Status.WARNING,
+        check.Status.OK,
+        check.Status.OK,
+    ]
 
 
 def testScanTargets_keepsLinksAndDomainsOnly(mocker: plugin.MockerFixture) -> None:
@@ -131,7 +135,7 @@ def testRun_whenAProblemHasNoFix_logsItWithoutAFixClause(
     with caplog.at_level(logging.WARNING):
         pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
 
-    assert "Scan 7: Pre-scan check: could not run." in caplog.text
+    assert "Scan 7: Pre-scan check: could not run (RuntimeError)." in caplog.text
     assert "Fix:" not in caplog.text
 
 
@@ -148,3 +152,49 @@ def testRun_whenACheckDoesNotApply_leavesItOut(mocker: plugin.MockerFixture) -> 
     results = pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
 
     assert len(results) == 3
+
+
+def testRun_withAProblemAndAFix_logsOneLineWithTheFailedItemsAndTheFix(
+    mocker: plugin.MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    ok = check.CheckResult(name="x", status=check.Status.OK, summary="ok")
+    mocker.patch(f"{_MODULE}.check_leftovers", return_value=ok)
+    mocker.patch(f"{_MODULE}.check_agents", return_value=ok)
+    mocker.patch(f"{_MODULE}.disk_check.check_disk", return_value=ok)
+    mocker.patch(
+        f"{_MODULE}.container_network_check.check_container_network",
+        return_value=check.CheckResult(
+            name="Container network",
+            status=check.Status.WARNING,
+            summary="some addresses may not be reachable by the scans",
+            details=["✓ Ostorlab API", "✗ Target http://10.0.0.1/: not reachable"],
+            fix="Open access from this machine to 10.0.0.1:80.",
+        ),
+    )
+    mocker.patch(f"{_MODULE}._scan_targets", return_value=[])
+
+    with caplog.at_level(logging.WARNING):
+        pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
+
+    assert caplog.messages == [
+        "Scan 7: Container network: some addresses may not be reachable by the scans "
+        "(Target http://10.0.0.1/: not reachable). Fix: Open access from this machine to 10.0.0.1:80."
+    ]
+
+
+def testRun_whenAllChecksPass_logsNothing(
+    mocker: plugin.MockerFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    ok = check.CheckResult(name="x", status=check.Status.OK, summary="ok")
+    mocker.patch(f"{_MODULE}.check_leftovers", return_value=ok)
+    mocker.patch(f"{_MODULE}.check_agents", return_value=ok)
+    mocker.patch(f"{_MODULE}.disk_check.check_disk", return_value=ok)
+    mocker.patch(
+        f"{_MODULE}.container_network_check.check_container_network", return_value=ok
+    )
+    mocker.patch(f"{_MODULE}._scan_targets", return_value=[])
+
+    with caplog.at_level(logging.WARNING):
+        pre_scan_check.run({"id": 7}, api_key="key", api_url=None)
+
+    assert caplog.messages == []
