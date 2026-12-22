@@ -164,7 +164,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             container_result.error if container_result is not None else "no answer"
         )
         if host_result.reachable is True or host_result.tls_intercepted is True:
-            blocked_for_containers.append(network.host_port(url))
+            # Two endpoints can share a host, e.g. a custom API and scanner API: name it once in the fix.
+            if network.host_port(url) not in blocked_for_containers:
+                blocked_for_containers.append(network.host_port(url))
             details.append(
                 f"✗ {name}: reachable from this machine, not from a container ({container_error})"
             )
