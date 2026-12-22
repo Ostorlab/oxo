@@ -14,7 +14,7 @@ GIB = 1024**3
 # Below this, agent images cannot be downloaded and scans cannot start.
 MIN_FREE_GIB = 90
 # Below this, the images of a large scan may not fit next to the ones already downloaded.
-RECOMMENDED_FREE_GIB = 100
+RECOMMENDED_FREE_GIB = 150
 # Space a scanner should have where Docker stores its images: the only number shown to the user.
 SCANNER_DISK_GIB = 250
 RECOMMENDATION = f"We recommend {SCANNER_DISK_GIB} GB for Docker images"
