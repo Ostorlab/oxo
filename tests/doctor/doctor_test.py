@@ -3,6 +3,8 @@
 import functools
 
 from ostorlab.doctor import check
+from ostorlab.doctor import disk_check
+from ostorlab.doctor import docker_check
 from ostorlab.doctor import doctor
 
 
@@ -57,3 +59,11 @@ def testRunChecks_whenACheckCrashesWithoutMessage_reportsTheExceptionType() -> N
     results = doctor.run_checks(check.Context(), checks)
 
     assert results[0].details == ["AssertionError"]
+
+
+def testDefaultChecks_always_runsTheDiskCheckAfterTheDockerCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert disk_check.check_disk in checks
+    # The disk check leaves out the Docker failure the Docker check reports first.
+    assert checks.index(docker_check.check_docker) < checks.index(disk_check.check_disk)
