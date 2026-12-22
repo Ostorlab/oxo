@@ -11,6 +11,8 @@ import time
 from typing import IO
 from typing import TypedDict
 
+from ostorlab import exceptions
+
 # Guesses, not measured: long enough for network diagnostics, small enough to keep results readable.
 COMMAND_TIMEOUT = datetime.timedelta(seconds=300)
 MAX_OUTPUT_BYTES = 64 * 1024
@@ -18,6 +20,13 @@ READ_CHUNK_BYTES = 64 * 1024
 READERS_GRACE = datetime.timedelta(seconds=1)
 READERS_POLL = datetime.timedelta(milliseconds=100)
 REAP_TIMEOUT = datetime.timedelta(seconds=1)
+STOP_POLL = datetime.timedelta(milliseconds=500)
+# The scanner runs with no umask as a daemon, which would let every user of the host change the files a command creates.
+UMASK = 0o022
+
+
+class ScannerStoppedError(exceptions.OstorlabError):
+    """The scanner stopped before the end of the command."""
 
 
 class CommandResult(TypedDict):
@@ -58,10 +67,30 @@ def _kill_group(process: subprocess.Popen[bytes]) -> None:
         os.killpg(process.pid, signal.SIGKILL)
 
 
+def _wait(
+    process: subprocess.Popen[bytes],
+    timeout: datetime.timedelta,
+    stopped: threading.Event,
+) -> int | None:
+    """Wait for the exit code of the process, None when it did not end in time.
+
+    Raises:
+        ScannerStoppedError: the scanner stopped first.
+    """
+    deadline = time.monotonic() + timeout.total_seconds()
+    while (remaining := deadline - time.monotonic()) > 0:
+        if stopped.is_set() is True:
+            raise ScannerStoppedError("The scanner stopped, which ended the command.")
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return process.wait(timeout=min(remaining, STOP_POLL.total_seconds()))
+    return None
+
+
 def run_command(
     command: str,
     timeout: datetime.timedelta = COMMAND_TIMEOUT,
     max_output_bytes: int = MAX_OUTPUT_BYTES,
+    stopped: threading.Event | None = None,
 ) -> CommandResult:
     """Run the command with a shell and return its exit code and its output, capped per stream.
 
@@ -69,9 +98,13 @@ def run_command(
     runs, so a verbose command cannot fill the scanner memory or disk. The command runs in its own
     session, so a timeout kills the processes it started too. The call never waits for a process it
     cannot kill, nor for one that left that session and still holds the output open.
+
+    Raises:
+        ScannerStoppedError: the stopped event was set before the end of the command, which is killed.
     """
+    if stopped is None:
+        stopped = threading.Event()
     started = time.monotonic()
-    timed_out = False
     exit_code: int | None = None
     outputs = (bytearray(), bytearray())
     stop_readers = threading.Event()
@@ -83,6 +116,7 @@ def run_command(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=True,
+        umask=UMASK,
     )
     streams = [
         stream for stream in (process.stdout, process.stderr) if stream is not None
@@ -98,10 +132,7 @@ def run_command(
     try:
         for reader in readers:
             reader.start()
-        try:
-            exit_code = process.wait(timeout=timeout.total_seconds())
-        except subprocess.TimeoutExpired:
-            timed_out = True
+        exit_code = _wait(process, timeout, stopped)
     finally:
         # The session belongs to this command only: kill what it left in the background too.
         _kill_group(process)
@@ -126,7 +157,7 @@ def run_command(
         "exit_code": exit_code,
         "stdout": stdout[:max_output_bytes].decode(errors="replace"),
         "stderr": stderr[:max_output_bytes].decode(errors="replace"),
-        "timed_out": timed_out,
+        "timed_out": exit_code is None,
         "truncated": len(stdout) > max_output_bytes or len(stderr) > max_output_bytes,
         "duration_seconds": round(time.monotonic() - started, 3),
     }
