@@ -18,7 +18,7 @@ from ostorlab.doctor import ostorlab_services_check
 NAME = "Container network"
 ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
-_DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx", "docker_gwbridge")
+_DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx-")
 # Proxy variables of this machine. The scan containers do not get them.
 _PROXY_VARIABLES = (
     "HTTPS_PROXY",
@@ -141,13 +141,18 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     try:
         from_container = network.probe_from_container(list(urls.values()))
     except network.ContainerProbeError as e:
+        fix = (
+            f"Fix Docker first if the Docker check failed, then check that this machine can pull "
+            f"{network.PROBE_IMAGE} from Docker Hub."
+        )
+        if len(invalid_targets) > 0:
+            fix += f" Pass {', '.join(invalid_targets)} as a URL, e.g. --target https://host.example.com."
         return check.CheckResult(
             name=NAME,
             status=check.Status.WARNING,
             summary="could not start a test container",
-            details=[str(e)],
-            fix=f"Fix Docker first if the Docker check failed, then check that this machine can pull "
-            f"{network.PROBE_IMAGE} from Docker Hub.",
+            details=details + [str(e)],
+            fix=fix,
         )
 
     blocked_for_containers = []

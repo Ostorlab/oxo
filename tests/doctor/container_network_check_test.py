@@ -374,3 +374,35 @@ def testCheckContainerNetwork_whenTwoUnreachableTargetsShareAHost_namesItOnceInT
 
     assert result.fix is not None
     assert "Open access from this machine to intranet.example.com:443." in result.fix
+
+
+def testCheckContainerNetwork_whenTestContainerCannotRunWithAMalformedTarget_reportsBoth(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_container",
+        side_effect=network.ContainerProbeError("pull access denied"),
+    )
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=("http://[bad",))
+    )
+
+    assert result.details == ["✗ Target http://[bad: not a URL", "pull access denied"]
+    assert result.fix is not None
+    assert "Pass http://[bad as a URL" in result.fix
+
+
+def testHostRoutes_withACompanyVxlanInterface_keepsItsRoute(
+    mocker: plugin.MockerFixture,
+) -> None:
+    routes = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "vxlan0\t00000A0A\t00000000\t0001\t0\t0\t0\t0000FFFF\n"
+    )
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+    mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
+
+    result = container_network_check._host_routes()
+
+    assert result == [ipaddress.IPv4Network("10.10.0.0/16")]
