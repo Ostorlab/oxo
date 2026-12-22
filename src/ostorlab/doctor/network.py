@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import re
 import socket
 import ssl
 import urllib.parse
@@ -53,6 +54,24 @@ class ProbeResult:
     status_code: int | None = None
 
 
+# Socket errors as the system prints them, in plain words.
+_PLAIN_ERRORS = {
+    "connection refused": "the connection is refused",
+    "no route to host": "no route to the host",
+    "network is unreachable": "the network is unreachable",
+    "name or service not known": "the name does not resolve",
+    "temporary failure in name resolution": "the name does not resolve",
+    "nodename nor servname provided, or not known": "the name does not resolve",
+    "connection reset by peer": "the connection is reset",
+}
+
+
+def plain_error(error: str) -> str:
+    """An error such as "[Errno 111] Connection refused" in plain words: "the connection is refused"."""
+    text = re.sub(r"^\[Errno -?\d+\]\s*", "", error.strip())
+    return _PLAIN_ERRORS.get(text.lower(), text)
+
+
 def host_port(url: str) -> str:
     """The host:port of a URL, as written in firewall rules."""
     parsed = urllib.parse.urlparse(url)
@@ -88,7 +107,9 @@ def probe_from_host(url: str) -> ProbeResult:
                 error="the certificate is not trusted, HTTPS is likely inspected by a proxy",
                 tls_intercepted=True,
             )
-        return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
+        return ProbeResult(
+            url=url, reachable=False, error=plain_error(str(e) or type(e).__name__)
+        )
     return ProbeResult(url=url, reachable=True, status_code=response.status_code)
 
 
@@ -102,7 +123,7 @@ def probe_tcp(host: str, port: int) -> ProbeResult:
         return ProbeResult(url=url, reachable=False, error="the connection times out")
     except OSError as e:
         return ProbeResult(
-            url=url, reachable=False, error=e.strerror or type(e).__name__
+            url=url, reachable=False, error=plain_error(e.strerror or type(e).__name__)
         )
     return ProbeResult(url=url, reachable=True)
 

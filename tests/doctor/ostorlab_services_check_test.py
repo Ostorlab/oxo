@@ -389,3 +389,47 @@ def testCheckOstorlabServices_whenThePlatformListsAHostTwice_probesAndShowsItOnc
     assert len([url for url in probed if "api.ostorlab.co" in url]) == 1
     assert len([line for line in result.details if "Ostorlab API (" in line]) == 1
     assert result.summary == "5 services reachable"
+
+
+def testCheckOstorlabServices_whenEveryServiceFailsForOneReason_saysItOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    reason = "the certificate is not trusted, HTTPS is likely inspected by a proxy"
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(
+            url=url, reachable=False, error=reason, tls_intercepted=True
+        ),
+    )
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.summary == f"5 Ostorlab services not reachable: {reason}"
+    assert result.details[0] == "✗ Ostorlab API (api.ostorlab.co:443)"
+    assert all(reason not in line for line in result.details)
+
+
+def testCheckOstorlabServices_whenServicesFailForDifferentReasons_givesEachReason(
+    mocker: plugin.MockerFixture,
+) -> None:
+    def probe(url: str) -> network.ProbeResult:
+        if "docker" in url:
+            return network.ProbeResult(
+                url=url, reachable=False, error="the connection times out"
+            )
+        return network.ProbeResult(
+            url=url, reachable=False, error="the connection is refused"
+        )
+
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_from_host",
+        side_effect=probe,
+    )
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.summary == "5 Ostorlab services not reachable"
+    assert (
+        "✗ Ostorlab API (api.ostorlab.co:443): the connection is refused"
+        in result.details
+    )

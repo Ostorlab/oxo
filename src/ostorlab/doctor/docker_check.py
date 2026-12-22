@@ -129,7 +129,7 @@ def check_docker(context: check.Context) -> check.CheckResult:
 
     version = info.get("ServerVersion", "unknown")
     swarm = info.get("Swarm") or {}
-    details = [f"Docker {version}"]
+    details: list[str] = []
     node_state = swarm.get("LocalNodeState")
     if node_state == "inactive":
         return check.CheckResult(

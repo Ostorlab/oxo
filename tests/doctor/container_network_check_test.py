@@ -406,3 +406,39 @@ def testHostRoutes_withACompanyVxlanInterface_keepsItsRoute(
     result = container_network_check._host_routes()
 
     assert result == [ipaddress.IPv4Network("10.10.0.0/16")]
+
+
+def testCheckContainerNetwork_withAnFtpTarget_saysOnlyHttpTargetsAreChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+    mocker.patch(f"{_MODULE}._overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=("ftp://files.example.com",))
+    )
+
+    assert result.status == check.Status.OK
+    assert result.summary == (
+        "5 addresses reachable from containers, ftp://files.example.com not checked "
+        "(only http and https targets are)"
+    )
+    assert result.details[0] == (
+        "! Target ftp://files.example.com: not checked, only http and https targets are checked"
+    )
+
+
+def testCheckContainerNetwork_whenOneAddressIsBlockedForContainers_saysAddressInTheSingular(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET})
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.summary == (
+        "1 address reachable from this machine but not from containers"
+    )

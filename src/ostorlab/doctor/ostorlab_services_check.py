@@ -218,14 +218,20 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     blocked: dict[Owner, list[str]] = {Owner.OSTORLAB: [], Owner.THIRD_PARTY: []}
     intercepted = []
     ip_not_allowed = []
+    reasons = {result.error for result in probes if result.reachable is False}
+    # Several services failing for one reason, e.g. a proxy inspecting HTTPS: say it once, in the summary.
+    shared_reason = (
+        reasons.pop()
+        if len(reasons) == 1 and sum(1 for p in probes if p.reachable is False) > 1
+        else None
+    )
     for service, result in zip(services, probes):
         third_party = " (third party)" if service.owner == Owner.THIRD_PARTY else ""
         if result.reachable is True:
             details.append(f"✓ {service.name}{third_party} ({service.address})")
             continue
-        details.append(
-            f"✗ {service.name}{third_party} ({service.address}): {result.error}"
-        )
+        reason = "" if shared_reason is not None else f": {result.error}"
+        details.append(f"✗ {service.name}{third_party} ({service.address}){reason}")
         # A custom API and scanner API can share a host: name it once in the fix.
         if result.tls_intercepted is True and service.address not in intercepted:
             intercepted.append(service.address)
@@ -260,18 +266,20 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         )
     if len(ip_not_allowed) > 0:
         fixes.append(IP_ALLOWLIST_FIX)
+    shared = "" if shared_reason is None else f": {shared_reason}"
     if len(ostorlab_blocked) > 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
-            summary=f"{_services(len(ostorlab_blocked), 'Ostorlab ')} not reachable",
+            summary=f"{_services(len(ostorlab_blocked), 'Ostorlab ')} not reachable{shared}",
             details=details,
             fix=" ".join(fixes),
         )
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
-        summary=f"{_services(len(third_party_blocked), 'third-party ')} not reachable, some agents will find less",
+        summary=f"{_services(len(third_party_blocked), 'third-party ')} not reachable, some agents will find "
+        f"less{shared}",
         details=details,
         fix=" ".join(fixes),
     )

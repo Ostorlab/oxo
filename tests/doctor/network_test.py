@@ -196,3 +196,19 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
     assert result.reachable is False
     assert result.error == "connection refused"
     assert result.tls_intercepted is False
+
+
+@pytest.mark.parametrize(
+    "error,plain",
+    [
+        ("[Errno 111] Connection refused", "the connection is refused"),
+        ("[Errno 113] No route to host", "no route to the host"),
+        ("[Errno -2] Name or service not known", "the name does not resolve"),
+        ("No route to host", "no route to the host"),
+        ("the connection times out", "the connection times out"),
+    ],
+)
+def testPlainError_always_givesPlainWords(error: str, plain: str) -> None:
+    result = network.plain_error(error)
+
+    assert result == plain

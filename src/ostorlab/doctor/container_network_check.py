@@ -114,6 +114,17 @@ def _target_url(target: str) -> str | None:
     return url
 
 
+def _scheme(target: str) -> str:
+    """The scheme written in the target, empty without one."""
+    if "://" not in target:
+        return ""
+    return target.split("://", 1)[0].lower()
+
+
+def _addresses(count: int) -> str:
+    return f"{count} address{'' if count == 1 else 'es'}"
+
+
 def _host_proxy() -> str | None:
     """The first proxy variable set on this machine, None without one."""
     return next(
@@ -125,14 +136,20 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     """Reach the Ostorlab endpoints and the targets from the machine and from a container, and compare."""
     details = []
     invalid_targets = []
+    skipped_targets = []
     target_urls = []
     for target in context.targets:
         target_url = _target_url(target)
-        if target_url is None:
+        if target_url is not None:
+            target_urls.append(target_url)
+        elif _scheme(target) not in ("", "http", "https"):
+            skipped_targets.append(target)
+            details.append(
+                f"! Target {target}: not checked, only http and https targets are checked"
+            )
+        else:
             invalid_targets.append(target)
             details.append(f"✗ Target {target}: not a URL")
-        else:
-            target_urls.append(target_url)
     urls = dict(ostorlab_services_check.endpoints(context))
     for url in target_urls:
         # A target that is also an Ostorlab endpoint is probed and reported once.
@@ -235,7 +252,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
-            summary=f"{len(blocked_for_containers)} address(es) reachable from this machine but not from containers",
+            summary=f"{_addresses(len(blocked_for_containers))} reachable from this machine but not from containers",
             details=details,
             fix=" ".join(fixes),
         )
@@ -247,10 +264,13 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details=details,
             fix=" ".join(fixes),
         )
-    summary = f"{reachable} addresses reachable from containers"
+    summary = f"{_addresses(reachable)} reachable from containers"
     if reachable < len(urls):
         # The others are not reachable at all: the Ostorlab services check reports them.
-        summary = f"{reachable} of {len(urls)} addresses reachable from containers"
+        summary = f"{reachable} of {_addresses(len(urls))} reachable from containers"
+    if len(skipped_targets) > 0:
+        # The details of an OK result are not shown: say it in the summary.
+        summary += f", {', '.join(skipped_targets)} not checked (only http and https targets are)"
     if overlaps_skipped is not None:
         # The details of an OK result are not shown: say it in the summary.
         summary += ", Docker network overlaps not checked"

@@ -250,7 +250,7 @@ def testCheckLogs_whenTheLoggingApiRefusesTheCredential_saysItIsRefused(
     _mock_credential(mocker, _CREDENTIAL)
     _, client = _mock_gcp(mocker)
     client.return_value.logger.return_value.log_text.side_effect = (
-        google_api_exceptions.Forbidden(
+        google_api_exceptions.Forbidden(  # type: ignore[no-untyped-call]
             "Permission denied on logging.logEntries.create"
         )
     )
