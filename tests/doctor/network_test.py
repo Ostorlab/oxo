@@ -160,3 +160,39 @@ def testProbeFromContainer_whenTheContainerNeverEnds_raisesAndRemovesIt(
 
     assert container.wait.call_args.kwargs["timeout"] == 2 * 20 + 30
     container.remove.assert_called_once_with(force=True)
+
+
+def testProbeFromContainer_withoutUrls_runsNoContainer(
+    mocker: plugin.MockerFixture,
+) -> None:
+    from_env = mocker.patch("ostorlab.doctor.network.docker.from_env")
+
+    results = network.probe_from_container([])
+
+    assert results == {}
+    from_env.assert_not_called()
+
+
+def testProbeFromContainer_withAnUnknownCurlCode_showsIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_container(mocker, b"52 https://api.example.com/\n")
+
+    results = network.probe_from_container(["https://api.example.com/"])
+
+    assert results["https://api.example.com/"].error == "curl exits with code 52"
+
+
+def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutInterception(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.network.httpx.get",
+        side_effect=httpx.ConnectError("connection refused"),
+    )
+
+    result = network.probe_from_host("https://api.example.com/graphql")
+
+    assert result.reachable is False
+    assert result.error == "connection refused"
+    assert result.tls_intercepted is False

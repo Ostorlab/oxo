@@ -28,6 +28,8 @@ IP_NOT_ALLOWED_ERROR = "not reachable: this machine's public IP is not allowed"
 IP_ALLOWLIST_FIX = "Ask Ostorlab support to allow this machine's public IP."
 DOCKER_HUB_REGISTRY_URL = "https://registry-1.docker.io/v2/"
 DOCKER_HUB_AUTH_URL = "https://auth.docker.io/token"
+# Docker Hub redirects image downloads to its CDN: a firewall that only allows the registry still fails the pulls.
+DOCKER_HUB_DOWNLOADS_URL = "https://production.cloudflare.docker.com/"
 # Probing many hosts one by one behind a firewall that drops traffic would take minutes.
 MAX_PARALLEL_PROBES = 16
 
@@ -68,6 +70,7 @@ def endpoints(context: check.Context) -> dict[str, str]:
         or scanner_runner.SCANNER_GRAPHQL_ENDPOINT,
         "Docker Hub registry": DOCKER_HUB_REGISTRY_URL,
         "Docker Hub authentication": DOCKER_HUB_AUTH_URL,
+        "Docker Hub downloads": DOCKER_HUB_DOWNLOADS_URL,
     }
 
 

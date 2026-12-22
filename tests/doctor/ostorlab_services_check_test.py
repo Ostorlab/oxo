@@ -22,7 +22,7 @@ def testCheckOstorlabServices_whenAllReachable_returnsOk(
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert result.status == check.Status.OK
-    assert result.summary == "4 services reachable"
+    assert result.summary == "5 services reachable"
 
 
 def testCheckOstorlabServices_whenOneBlockedAndOneIntercepted_listsBothFixes(
@@ -182,8 +182,8 @@ def testCheckOstorlabServices_whenThePlatformDoesNotKnowTheField_usesTheBuiltInL
 
     result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
 
-    assert result.summary == "4 services reachable"
-    assert len(probed) == 4
+    assert result.summary == "5 services reachable"
+    assert len(probed) == 5
 
 
 def testCheckOstorlabServices_whenThePlatformIsUnreachable_usesTheBuiltInList(
