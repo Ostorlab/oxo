@@ -657,10 +657,14 @@ def _set_proxy(
     monkeypatch.setenv("NO_PROXY", no_proxy)
 
 
+@pytest.mark.parametrize(
+    "variable, proxy_scheme",
+    [("HTTP_PROXY", "http://"), ("HTTP_PROXY", ""), ("ALL_PROXY", "http://")],
+)
 def testRunReachability_whenThePlatformIsOnlyReachableThroughAProxy_isSuccessful(
-    monkeypatch: pytest.MonkeyPatch, local_url: str
+    monkeypatch: pytest.MonkeyPatch, local_url: str, variable: str, proxy_scheme: str
 ) -> None:
-    _set_proxy(monkeypatch, proxy=local_url)
+    monkeypatch.setenv(variable, local_url.replace("http://", proxy_scheme))
 
     result = reachability_task.run_reachability(
         platform_endpoints={"api": "http://platform.invalid"}, targets=[]
@@ -820,15 +824,17 @@ def testCheckTarget_whenHostHasAPort_connectsOnlyToThatPort(
 
 
 @pytest.mark.parametrize(
-    "target, port",
+    "target, check, error",
     [
-        ("db.internal:70000", 70000),
-        ("db.internal:0", 0),
-        ("https://db.internal:0/login", 0),
+        ("db.internal:70000", "tcp", "Port 70000 is out of range."),
+        ("db.internal:0", "tcp", "Port 0 is out of range."),
+        ("https://db.internal:0/login", "tcp", "Port 0 is out of range."),
+        ("https://db.internal:70000/login", "tcp", "Port out of range 0-65535"),
+        ("https://", "dns", "No host in https://."),
     ],
 )
-def testCheckTarget_whenPortIsOutOfRange_failsWithoutProbing(
-    mocker: plugin.MockerFixture, target: str, port: int
+def testCheckTarget_whenTheHostOrPortIsInvalid_failsWithoutProbing(
+    mocker: plugin.MockerFixture, target: str, check: str, error: str
 ) -> None:
     _mock_network(mocker)
     create_connection = mocker.patch(
@@ -839,8 +845,9 @@ def testCheckTarget_whenPortIsOutOfRange_failsWithoutProbing(
 
     create_connection.assert_not_called()
     assert [
-        (check["check"], check["ok"], check["error"]) for check in result["checks"]
-    ] == [("tcp", False, f"ValueError: Port {port} is out of range.")]
+        (result_check["check"], result_check["ok"], result_check["error"])
+        for result_check in result["checks"]
+    ] == [(check, False, f"ValueError: {error}")]
 
 
 def testCheckTarget_whenHostHasSeveralAddresses_triesThemInTheOrderOfTheResolver(
