@@ -923,16 +923,17 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
 def testHandleMessages_whenHostIsFull_keepsTheScannerTasksPolled(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch.object(
-        scan_handler.ScanHandler, "_count_running_universes", return_value=1
-    )
+    docker_client = mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env"
+    ).return_value
+    docker_client.services.list.return_value = [
+        mocker.MagicMock(attrs={"Spec": {"Labels": {"ostorlab.universe": "42"}}})
+    ]
     mocker.patch(
         "ostorlab.scanner.scan_handler.time.sleep",
         side_effect=[None, RuntimeError("stop")],
     )
-    fetch_scans = mocker.patch.object(
-        scan_handler.ScanHandler, "_fetch_available_scans"
-    )
+    runner = mocker.MagicMock()
     scanner_task_handler = mocker.MagicMock()
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD",
@@ -946,25 +947,17 @@ def testHandleMessages_whenHostIsFull_keepsTheScannerTasksPolled(
     )
 
     with pytest.raises(RuntimeError, match="stop"):
-        scan_handler_instance.handle_messages(mocker.MagicMock())
+        scan_handler_instance.handle_messages(runner)
 
     assert scanner_task_handler.start.call_count == 2
-    fetch_scans.assert_not_called()
+    runner.execute.assert_not_called()
 
 
 def testHandleMessages_whileAScanIsStarting_keepsPollingScannerTasks(
     mocker: plugin.MockerFixture,
 ) -> None:
+    runner = _mock_reserved_scan(mocker)
     mocker.patch.object(task_handler, "POLL_INTERVAL", datetime.timedelta(0))
-    mocker.patch.object(
-        scan_handler.ScanHandler, "_count_running_universes", return_value=0
-    )
-    mocker.patch.object(
-        scan_handler.ScanHandler, "_fetch_available_scans", return_value=[{"id": "1"}]
-    )
-    mocker.patch.object(
-        scan_handler.ScanHandler, "_reserve_single_scan", return_value={"id": "1"}
-    )
     scan_starting = threading.Event()
     polled_twice_meanwhile = threading.Event()
     polls_meanwhile: list[Any] = []
@@ -994,7 +987,7 @@ def testHandleMessages_whileAScanIsStarting_keepsPollingScannerTasks(
     )
 
     with pytest.raises(KeyboardInterrupt):
-        handler.handle_messages(runner=mocker.MagicMock())
+        handler.handle_messages(runner=runner)
     handler.close()
 
     assert polled_twice_meanwhile.is_set() is True
