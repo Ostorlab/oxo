@@ -68,6 +68,12 @@ def testCheckDisk_whenBelowRecommended_returnsWarning(
 
     assert result is not None
     assert result.status == check.Status.WARNING
+    assert result.summary == "60 GB free of 500 GB in /var/lib/docker"
+    assert result.details == ["Large scans may need up to 100 GB free."]
+    assert result.fix == (
+        "Free 40 GB on the disk holding /var/lib/docker, or grow it. "
+        "A scanner should have 250 GB for Docker images."
+    )
 
 
 def testCheckDisk_whenDockerRootUnreadable_returnsWarning(
