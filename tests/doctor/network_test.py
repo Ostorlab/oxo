@@ -129,3 +129,17 @@ def testProbeTcp_whenNothingListens_returnsTheError() -> None:
 
     assert result.reachable is False
     assert result.error is not None
+
+
+def testProbeFromHost_whenServerAnswers_returnsTheStatusCode(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.network.httpx.get",
+        return_value=httpx.Response(status_code=403),
+    )
+
+    result = network.probe_from_host("https://ai.example.com/")
+
+    assert result.reachable is True
+    assert result.status_code == 403

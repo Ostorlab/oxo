@@ -23,6 +23,8 @@ from ostorlab.doctor import network
 logger = logging.getLogger(__name__)
 
 NAME = "Ostorlab services"
+IP_NOT_ALLOWED_ERROR = "not reachable: this machine's public IP is not allowed"
+IP_ALLOWLIST_FIX = "Ask Ostorlab support to allow this machine's public IP."
 DOCKER_HUB_REGISTRY_URL = "https://registry-1.docker.io/v2/"
 DOCKER_HUB_AUTH_URL = "https://auth.docker.io/token"
 # Probing many hosts one by one behind a firewall that drops traffic would take minutes.
@@ -36,13 +38,17 @@ class Owner(enum.Enum):
 
 @dataclasses.dataclass(frozen=True)
 class Service:
-    """A service to reach: an HTTP(S) URL, or a host and port for other protocols."""
+    """A service to reach: an HTTP(S) URL, or a host and port for other protocols.
+
+    A service behind an IP allowlist answers 403 to a machine whose public IP is not on it.
+    """
 
     name: str
     owner: Owner
     url: str | None = None
     host: str | None = None
     port: int | None = None
+    ip_allowlist: bool = False
 
     @property
     def address(self) -> str:
@@ -80,14 +86,25 @@ def _platform_services(context: check.Context) -> list[Service] | None:
         and configuration_manager.ConfigurationManager().authorization_token is None
     ):
         return None
+    runner = authenticated_runner.AuthenticatedAPIRunner(
+        api_key=context.api_key, endpoint=context.api_url
+    )
     try:
-        response = authenticated_runner.AuthenticatedAPIRunner(
-            api_key=context.api_key, endpoint=context.api_url
-        ).execute(
-            scanner_doctor_hosts.ScannerDoctorHostsAPIRequest(
-                scanner_id=context.scanner_id
+        try:
+            response = runner.execute(
+                scanner_doctor_hosts.ScannerDoctorHostsAPIRequest(
+                    scanner_id=context.scanner_id
+                )
             )
-        )
+        except api_runner.UnauthorizedError:
+            raise
+        except api_runner.ResponseError:
+            # A platform that does not know ipAllowlist yet answers an error: ask again without it.
+            response = runner.execute(
+                scanner_doctor_hosts.ScannerDoctorHostsAPIRequest(
+                    scanner_id=context.scanner_id, with_ip_allowlist=False
+                )
+            )
     # ValueError: a body that is not JSON. An older platform answers an error for the unknown field.
     except (api_runner.Error, httpx.HTTPError, ValueError) as e:
         logger.debug("Could not get the hosts to check from the platform: %s", e)
@@ -104,6 +121,7 @@ def _platform_services(context: check.Context) -> list[Service] | None:
             owner = Owner(host["owner"])
             scheme = str(host["scheme"]).lower()
             name = str(host.get("purpose") or host["host"])
+            ip_allowlist = host.get("ipAllowlist") is True
             if scheme == "tcp":
                 services.append(
                     Service(
@@ -111,6 +129,7 @@ def _platform_services(context: check.Context) -> list[Service] | None:
                         owner=owner,
                         host=str(host["host"]),
                         port=int(host["port"]),
+                        ip_allowlist=ip_allowlist,
                     )
                 )
             else:
@@ -119,6 +138,7 @@ def _platform_services(context: check.Context) -> list[Service] | None:
                         name=name,
                         owner=owner,
                         url=f"{scheme}://{host['host']}:{int(host['port'])}/",
+                        ip_allowlist=ip_allowlist,
                     )
                 )
         except (KeyError, TypeError, ValueError):
@@ -137,7 +157,16 @@ def _platform_services(context: check.Context) -> list[Service] | None:
 
 def _probe(service: Service) -> network.ProbeResult:
     if service.url is not None:
-        return network.probe_from_host(service.url)
+        result = network.probe_from_host(service.url)
+        # Only for a service behind an IP allowlist: other services, e.g. Docker's CDN, answer 403 normally.
+        if service.ip_allowlist is True and result.status_code == 403:
+            return network.ProbeResult(
+                url=service.url,
+                reachable=False,
+                error=IP_NOT_ALLOWED_ERROR,
+                status_code=result.status_code,
+            )
+        return result
     return network.probe_tcp(str(service.host), int(service.port or 0))
 
 
@@ -153,6 +182,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     details = []
     blocked: dict[Owner, list[str]] = {Owner.OSTORLAB: [], Owner.THIRD_PARTY: []}
     intercepted = []
+    ip_not_allowed = []
     for service, result in zip(services, probes):
         third_party = " (third party)" if service.owner == Owner.THIRD_PARTY else ""
         if result.reachable is True:
@@ -163,6 +193,8 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         )
         if result.tls_intercepted is True:
             intercepted.append(service.address)
+        if result.error == IP_NOT_ALLOWED_ERROR:
+            ip_not_allowed.append(service.address)
         blocked[service.owner].append(service.address)
 
     ostorlab_blocked = blocked[Owner.OSTORLAB]
@@ -178,7 +210,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     not_intercepted = [
         address
         for address in ostorlab_blocked + third_party_blocked
-        if address not in intercepted
+        if address not in intercepted and address not in ip_not_allowed
     ]
     if len(not_intercepted) > 0:
         fixes.append(
@@ -190,6 +222,8 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
             f"Exclude {', '.join(intercepted)} from HTTPS inspection: the scanner does not trust the proxy's "
             "certificate."
         )
+    if len(ip_not_allowed) > 0:
+        fixes.append(IP_ALLOWLIST_FIX)
     if len(ostorlab_blocked) > 0:
         return check.CheckResult(
             name=NAME,

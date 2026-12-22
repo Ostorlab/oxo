@@ -40,12 +40,14 @@ class ProbeResult:
         reachable: Whether the server answered, whatever the HTTP status.
         error: Why it could not be reached, None when it was.
         tls_intercepted: Whether a certificate that is not trusted was presented, usually a proxy inspecting HTTPS.
+        status_code: The HTTP status of the answer, None when there was none or the protocol is not HTTP.
     """
 
     url: str
     reachable: bool
     error: str | None = None
     tls_intercepted: bool = False
+    status_code: int | None = None
 
 
 def host_port(url: str) -> str:
@@ -69,7 +71,7 @@ def _is_certificate_error(exception: BaseException) -> bool:
 def probe_from_host(url: str) -> ProbeResult:
     """Reach a URL from this machine, through the proxy set in the environment if any."""
     try:
-        httpx.get(url, timeout=PROBE_TIMEOUT_SECONDS, follow_redirects=False)
+        response = httpx.get(url, timeout=PROBE_TIMEOUT_SECONDS, follow_redirects=False)
     except httpx.TimeoutException:
         return ProbeResult(url=url, reachable=False, error="the connection times out")
     except (httpx.InvalidURL, ValueError) as e:
@@ -84,7 +86,7 @@ def probe_from_host(url: str) -> ProbeResult:
                 tls_intercepted=True,
             )
         return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
-    return ProbeResult(url=url, reachable=True)
+    return ProbeResult(url=url, reachable=True, status_code=response.status_code)
 
 
 def probe_tcp(host: str, port: int) -> ProbeResult:

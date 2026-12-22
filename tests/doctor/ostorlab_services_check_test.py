@@ -207,3 +207,84 @@ def testCheckOstorlabServices_withAHostInAnUnknownShape_skipsIt(
     ostorlab_services_check.check_ostorlab_services(_SCANNER)
 
     assert all("://x" not in url for url in probed)
+
+
+_AI_GATEWAY = {
+    "host": "ai.example.com",
+    "port": 443,
+    "scheme": "https",
+    "owner": "OSTORLAB",
+    "purpose": "AI gateway",
+    "ipAllowlist": True,
+}
+
+
+def _mock_status_codes(
+    mocker: plugin.MockerFixture, status_codes: dict[str, int]
+) -> None:
+    def probe(url: str) -> network.ProbeResult:
+        status_code = next(
+            (code for host, code in status_codes.items() if host in url), 200
+        )
+        return network.ProbeResult(url=url, reachable=True, status_code=status_code)
+
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_from_host",
+        side_effect=probe,
+    )
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_tcp",
+        side_effect=lambda host, port: network.ProbeResult(
+            url=f"tcp://{host}:{port}", reachable=True
+        ),
+    )
+
+
+def testCheckOstorlabServices_whenAnAllowlistedHostAnswers403_returnsErrorWithTheAllowlistFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, [*_PLATFORM_HOSTS, _AI_GATEWAY])
+    _mock_status_codes(mocker, {"ai.example.com": 403})
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.status == check.Status.ERROR
+    assert (
+        "✗ AI gateway (ai.example.com:443): not reachable: this machine's public IP is not allowed"
+        in result.details
+    )
+    assert result.fix == "Ask Ostorlab support to allow this machine's public IP."
+
+
+def testCheckOstorlabServices_whenAHostWithoutAllowlistAnswers403_isReachable(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, [*_PLATFORM_HOSTS, {**_AI_GATEWAY, "ipAllowlist": False}])
+    _mock_status_codes(mocker, {"ai.example.com": 403, "docker.io": 403})
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.status == check.Status.OK
+
+
+def testCheckOstorlabServices_whenThePlatformDoesNotKnowIpAllowlist_asksAgainWithoutIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    runner = mocker.patch(_RUNNER)
+    runner.return_value.execute.side_effect = [
+        api_runner.ResponseError(
+            'Response errors: Cannot query field "ipAllowlist" on type "DoctorHostType".'
+        ),
+        {
+            "data": {
+                "scanners": {"scanners": [{"config": {"doctorHosts": _PLATFORM_HOSTS}}]}
+            }
+        },
+    ]
+    probed = _mock_probes(mocker)
+
+    ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    retry = runner.return_value.execute.call_args_list[1].args[0]
+    assert retry.query is not None and "ipAllowlist" not in retry.query
+    assert "tcp://bus.example.com:30222" in probed
