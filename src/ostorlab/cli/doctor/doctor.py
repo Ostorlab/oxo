@@ -1,12 +1,20 @@
 """`oxo scanner doctor`: check that this machine can run scans and show how to fix what is missing."""
 
 import json
+import logging
+import socket
 from collections.abc import Sequence
+from importlib import metadata
 
 import click
+import httpx
 from rich import text as rich_text
 
+from ostorlab import auto_updater
 from ostorlab import configuration_manager as config_manager
+from ostorlab.apis import add_scanner_doctor_run
+from ostorlab.apis.runners import authenticated_runner
+from ostorlab.apis.runners import runner as api_runner
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import input_validators
 from ostorlab.cli.scanner import scanner as scanner_cli
@@ -15,6 +23,7 @@ from ostorlab.doctor import doctor as doctor_runner
 from ostorlab.scanner import saved_credentials
 
 console = cli_console.Console()
+logger = logging.getLogger(__name__)
 
 _MARKERS = {
     check.Status.OK: ("[✓]", "green"),
@@ -51,6 +60,51 @@ def render(results: Sequence[check.CheckResult]) -> None:
                 style="bold yellow",
             )
         )
+
+
+def _oxo_version() -> str | None:
+    try:
+        return metadata.version(auto_updater.PACKAGE_NAME)
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def save_run(
+    context: check.Context, results: Sequence[check.CheckResult]
+) -> str | None:
+    """Save the run in the scanner's doctor history on the platform. Never raises.
+
+    Returns:
+        None when saved, else why it was not.
+    """
+    if context.scanner_id is None:
+        return "no scanner"
+    if (
+        context.api_key is None
+        and config_manager.ConfigurationManager().authorization_token is None
+    ):
+        return "no API key"
+    try:
+        response = authenticated_runner.AuthenticatedAPIRunner(
+            api_key=context.api_key, endpoint=context.api_url
+        ).execute(
+            add_scanner_doctor_run.AddScannerDoctorRunAPIRequest(
+                scanner_id=context.scanner_id,
+                results=results,
+                oxo_version=_oxo_version(),
+                hostname=socket.gethostname(),
+            )
+        )
+    # ValueError: a body that is not JSON, e.g. a proxy page answering 200.
+    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
+        logger.debug("Could not save the doctor run: %s", e)
+        return type(e).__name__
+    run = ((response.get("data") or {}).get("addScannerDoctorRun") or {}).get(
+        "scannerDoctorRun"
+    )
+    if run is None:
+        return "refused by the platform"
+    return None
 
 
 @scanner_cli.scanner.command(name="doctor")
@@ -132,5 +186,20 @@ def doctor(
         click.echo(json.dumps([result.to_dict() for result in results], indent=2))
     else:
         render(results)
+    not_saved_reason = save_run(context, results)
+    if as_json is False and scanner_id is not None:
+        if not_saved_reason is None:
+            console.print(
+                rich_text.Text(
+                    "Saved in the doctor history of the scanner on Ostorlab."
+                )
+            )
+        else:
+            console.print(
+                rich_text.Text(
+                    f"Could not save this run on Ostorlab ({not_saved_reason}).",
+                    style="yellow",
+                )
+            )
     if doctor_runner.has_errors(results) is True:
         raise click.exceptions.Exit(1)

@@ -1,7 +1,9 @@
 """Unit tests for the oxo scanner doctor command."""
 
 import json
+from typing import Any
 
+import httpx
 import pytest
 from click import testing as click_testing
 from pytest_mock import plugin
@@ -18,6 +20,18 @@ _LOAD = "ostorlab.cli.doctor.doctor.saved_credentials.load"
 def _no_saved_scanner(mocker: plugin.MockerFixture) -> None:
     """Never read the scanner saved on the machine running the tests."""
     mocker.patch(_LOAD, return_value=None)
+
+
+@pytest.fixture(autouse=True)
+def _platform(mocker: plugin.MockerFixture) -> Any:
+    """The platform saves every doctor run it receives."""
+    runner = mocker.patch(
+        "ostorlab.cli.doctor.doctor.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner.return_value.execute.return_value = {
+        "data": {"addScannerDoctorRun": {"scannerDoctorRun": {"id": "1"}}}
+    }
+    return runner
 
 
 def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
@@ -198,3 +212,68 @@ def testDoctor_whenNoScannerOnThisMachine_saysOnlyTheMachineIsChecked(
     result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
     assert "only the machine is checked" in result.output
+
+
+def testDoctor_withAScanner_savesTheRunInItsHistory(
+    mocker: plugin.MockerFixture, _platform: Any
+) -> None:
+    mocker.patch(
+        _RUN_CHECKS,
+        return_value=[
+            check.CheckResult(
+                name="Disk",
+                status=check.Status.WARNING,
+                summary="37 GB free",
+                details=["Large scans may need up to 100 GB free."],
+                fix="Free 63 GB.",
+            )
+        ],
+    )
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli,
+        ["--api-key", "key", "scanner", "doctor", "--scanner-id", "scanner-1"],
+    )
+
+    request = _platform.return_value.execute.call_args.args[0]
+    variables = json.loads(request.data["variables"])["scannerDoctorRun"]
+    assert "Saved in the doctor history of the scanner on Ostorlab." in result.output
+    assert variables["scannerUuid"] == "scanner-1"
+    assert variables["trigger"] == "MANUAL"
+    assert variables["results"] == [
+        {
+            "name": "Disk",
+            "status": "WARNING",
+            "summary": "37 GB free",
+            "details": ["Large scans may need up to 100 GB free."],
+            "fix": "Free 63 GB.",
+        }
+    ]
+
+
+def testDoctor_whenThePlatformCannotSaveTheRun_stillShowsTheResults(
+    mocker: plugin.MockerFixture, _platform: Any
+) -> None:
+    mocker.patch(_RUN_CHECKS, return_value=[])
+    _platform.return_value.execute.side_effect = httpx.ConnectError("down")
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli,
+        ["--api-key", "key", "scanner", "doctor", "--scanner-id", "scanner-1"],
+    )
+
+    assert result.exit_code == 0
+    assert "Could not save this run on Ostorlab (ConnectError)." in result.output
+
+
+def testDoctor_withoutScanner_doesNotSaveTheRun(
+    mocker: plugin.MockerFixture, _platform: Any
+) -> None:
+    mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+
+    _platform.return_value.execute.assert_not_called()
