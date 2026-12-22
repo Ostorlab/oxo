@@ -930,7 +930,7 @@ def testTriggerScanWithRollback_whenStartFails_showsTheReasonAndPreScanProblemsO
     report_mock.assert_called_once_with(
         scan_id=7,
         message=(
-            "The scan failed to start: RuntimeError: image not found It will be tried again. "
+            "The scan failed to start: RuntimeError: image not found. It will be tried again. "
             "Scan 42: Disk: 3 GB free Fix: Free space."
         ),
     )
@@ -985,3 +985,24 @@ def testTriggerScanWithRollback_withoutAPlatformScanId_showsNothing(
     )
 
     report_mock.assert_not_called()
+
+
+def testTriggerScanWithRollback_whenTwoReasonsAlternate_showsEachOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    handler, state_reporter = _failing_start_handler(mocker)
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.callbacks.start_scan",
+        side_effect=[RuntimeError("a"), RuntimeError("b")] * 3,
+    )
+    report_mock = mocker.patch.object(
+        state_reporter, "report_scan_problem", return_value=True
+    )
+    scan = {"id": "42", "referenceScanId": "7"}
+
+    for _ in range(6):
+        handler._trigger_scan_with_rollback(
+            runner=mocker.MagicMock(), reserved_scan=scan, api_key="key"
+        )
+
+    assert report_mock.call_count == 2

@@ -93,8 +93,9 @@ class ScanHandler:
         # Scans already checked by this process: a scan that keeps failing to start is retried every few seconds,
         # and its checks start a container and query the store for each agent.
         self._pre_scan_checked_ids: set[str] = set()
-        # Last problem shown on each scan: a scan retried every few seconds sends its problem again only when it changes.
-        self._reported_problems: dict[int, str] = {}
+        # Problems already shown on each scan: a scan retried every few seconds can fail in turn for a few reasons,
+        # each is sent once.
+        self._reported_problems: dict[int, set[str]] = {}
 
     def close(self) -> None:
         self._docker_client.close()
@@ -391,14 +392,18 @@ class ScanHandler:
                 f"Scan {reserved_scan.get('id')}:"
             )
         ]
+        reason = reason.strip()
+        if reason.endswith(".") is False:
+            reason = f"{reason}."
         message = " ".join([reason, "It will be tried again.", *problems])
-        if self._reported_problems.get(scan_id) == message:
+        reported = self._reported_problems.setdefault(scan_id, set())
+        if message in reported:
             return
         if (
             self._state_reporter.report_scan_problem(scan_id=scan_id, message=message)
             is True
         ):
-            self._reported_problems[scan_id] = message
+            reported.add(message)
 
     def _run_pre_scan_check(
         self, reserved_scan: dict[str, Any], api_key: str | None
