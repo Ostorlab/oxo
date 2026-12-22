@@ -1,5 +1,8 @@
 """Unit tests for the Scanner doctor check."""
 
+from importlib import metadata
+
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.doctor import check
@@ -20,7 +23,7 @@ def _mock_processes(mocker: plugin.MockerFixture, cmdlines: list[list[str]]) -> 
 def testCheckScanner_whenUpToDateAndRunning_returnsOk(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch(f"{_MODULE}._installed_version", return_value="2.31.0")
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
     mocker.patch(
         f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
     )
@@ -38,10 +41,14 @@ def testCheckScanner_whenUpToDateAndRunning_returnsOk(
 def testCheckScanner_whenUpdateAvailable_returnsWarningWithUpgradeFix(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch(f"{_MODULE}._installed_version", return_value="2.20.0")
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.20.0")
     mocker.patch(
         f"{_MODULE}.auto_updater.AutoUpdater.get_available_update",
         return_value="2.31.0",
+    )
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.is_running_in_official_docker_image",
+        return_value=False,
     )
 
     result = scanner_check.check_scanner(check.Context())
@@ -53,7 +60,7 @@ def testCheckScanner_whenUpdateAvailable_returnsWarningWithUpgradeFix(
 def testCheckScanner_whenScannerNotRunning_returnsWarningWithServiceFix(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch(f"{_MODULE}._installed_version", return_value="2.31.0")
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
     mocker.patch(
         f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
     )
@@ -66,3 +73,60 @@ def testCheckScanner_whenScannerNotRunning_returnsWarningWithServiceFix(
     assert result.status == check.Status.WARNING
     assert result.summary == "oxo 2.31.0, scanner abc-123 not running on this machine"
     assert result.fix is not None and "service" in result.fix
+
+
+def testCheckScanner_whenUpdateAvailableInTheOfficialImage_returnsPullFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.20.0")
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update",
+        return_value="2.31.0",
+    )
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.is_running_in_official_docker_image",
+        return_value=True,
+    )
+
+    result = scanner_check.check_scanner(check.Context())
+
+    assert result.fix is not None and "pull the latest ostorlab/oxo image" in result.fix
+    assert "pip install" not in result.fix
+
+
+def testCheckScanner_whenPackageMetadataIsMissing_showsUnknownVersion(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.metadata.version",
+        side_effect=metadata.PackageNotFoundError("ostorlab"),
+    )
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
+    )
+
+    result = scanner_check.check_scanner(check.Context())
+
+    assert result.summary == "oxo unknown"
+
+
+@pytest.mark.parametrize(
+    "cmdline",
+    [
+        ["ostorlab", "scanner", "--scanner-id=abc-1234"],
+        ["ostorlab", "scanner", "--log-file", "/var/log/abc-123.log"],
+        ["ostorlab", "scanner", "--scanner-id"],
+    ],
+)
+def testCheckScanner_whenOnlyASimilarArgumentMatches_returnsNotRunning(
+    mocker: plugin.MockerFixture, cmdline: list[str]
+) -> None:
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
+    )
+    _mock_processes(mocker, [cmdline])
+
+    result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
+
+    assert result.summary == "oxo 2.31.0, scanner abc-123 not running on this machine"
