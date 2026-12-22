@@ -435,3 +435,39 @@ def testCheckOstorlabServices_whenServicesFailForDifferentReasons_givesEachReaso
         "✗ Ostorlab API (api.ostorlab.co:443): the connection is refused"
         in result.details
     )
+
+
+def testCheckOstorlabServices_whenAProxyIsSet_namesItWithoutItsCredentials(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.dict(
+        "os.environ",
+        {"HTTPS_PROXY": "http://alice:s3cret@proxy.corp.example:3128"},
+        clear=True,
+    )
+    _mock_probes(mocker, blocked=("registry-1.docker.io",))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.fix is not None
+    assert (
+        "The scanner uses the proxy proxy.corp.example:3128: allow these addresses on that proxy, and "
+        "configure the same proxy for the Docker daemon." in result.fix
+    )
+    assert "Behind a proxy" not in result.fix
+    assert "alice" not in result.fix and "s3cret" not in result.fix
+
+
+def testCheckOstorlabServices_whenNoProxyIsSet_asksToSetOne(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.dict("os.environ", {}, clear=True)
+    _mock_probes(mocker, blocked=("registry-1.docker.io",))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.fix is not None
+    assert (
+        "Behind a proxy, set HTTPS_PROXY for the scanner and configure the same proxy for the Docker daemon."
+        in result.fix
+    )

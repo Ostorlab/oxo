@@ -8,6 +8,8 @@ is an error; a blocked third-party service only weakens some agents and is a war
 import dataclasses
 import enum
 import logging
+import os
+import urllib.parse
 from concurrent import futures
 
 import httpx
@@ -205,6 +207,22 @@ def _probe(service: Service) -> network.ProbeResult:
     return network.probe_tcp(str(service.host), int(service.port or 0))
 
 
+def _proxy_address() -> str | None:
+    """The host:port of the HTTPS proxy set on this machine, without its credentials. None without one."""
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if proxy is None or len(proxy.strip()) == 0:
+        return None
+    proxy = proxy.strip()
+    try:
+        parsed = urllib.parse.urlsplit(proxy if "://" in proxy else f"//{proxy}")
+        port = parsed.port
+    except ValueError:
+        return "set in HTTPS_PROXY"
+    if parsed.hostname is None:
+        return "set in HTTPS_PROXY"
+    return parsed.hostname if port is None else f"{parsed.hostname}:{port}"
+
+
 def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     """Check that every service answers from this machine, and that HTTPS is not intercepted."""
     services = _platform_services(context) or _built_in_services(context)
@@ -255,9 +273,19 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         if address not in intercepted and address not in ip_not_allowed
     ]
     if len(not_intercepted) > 0:
+        proxy = _proxy_address()
+        if proxy is None:
+            proxy_fix = (
+                "Behind a proxy, set HTTPS_PROXY for the scanner and configure the same proxy for the Docker "
+                "daemon."
+            )
+        else:
+            proxy_fix = (
+                f"The scanner uses the proxy {proxy}: allow these addresses on that proxy, and configure the "
+                "same proxy for the Docker daemon."
+            )
         fixes.append(
-            f"Allow outbound traffic to {', '.join(not_intercepted)}. Behind a proxy, set HTTPS_PROXY for the "
-            "scanner and configure the same proxy for the Docker daemon."
+            f"Allow outbound traffic to {', '.join(not_intercepted)}. {proxy_fix}"
         )
     if len(intercepted) > 0:
         fixes.append(
