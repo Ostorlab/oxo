@@ -25,6 +25,8 @@ COMMAND_KIND = "COMMAND"
 REACHABILITY_KIND = "REACHABILITY"
 PENDING_STATUS = "PENDING"
 POLL_INTERVAL = datetime.timedelta(seconds=5)
+# A guess, not measured: time to kill the running command and report it.
+STOP_TIMEOUT = datetime.timedelta(seconds=5)
 # Guesses, not measured: about 90 seconds of waits, to outlast a restart of the scanning engine.
 COMPLETE_ATTEMPTS = 8
 COMPLETE_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=30)
@@ -107,8 +109,10 @@ class TaskHandler:
         self._worker.start()
 
     def stop(self) -> None:
-        """Stop polling, once the tasks already fetched are completed."""
+        """Stop polling and kill the running command, which would outlive the scanner without its time limit."""
         self._stopped.set()
+        if self._worker is not None:
+            self._worker.join(timeout=STOP_TIMEOUT.total_seconds())
 
     def _poll(self) -> None:
         while self._stopped.is_set() is False:
@@ -119,6 +123,8 @@ class TaskHandler:
         """Claim and run the pending tasks, oldest first."""
         for task in sorted(self._fetch_pending_tasks(), key=_creation_order):
             with self._task_lock:
+                if self._stopped.is_set() is True:
+                    return
                 self._process_task(task)
 
     def _fetch_pending_tasks(self) -> list[dict[str, Any]]:
@@ -202,7 +208,9 @@ class TaskHandler:
             command = payload.get("command")
             if isinstance(command, str) is False or command.strip() == "":
                 raise ValueError("The command must be a non-empty string.")
-            command_result = command_task.run_command(command=command)
+            command_result = command_task.run_command(
+                command=command, stopped=self._stopped
+            )
             return command_task.is_successful(command_result), command_result
         if kind == REACHABILITY_KIND:
             targets = payload.get("targets")

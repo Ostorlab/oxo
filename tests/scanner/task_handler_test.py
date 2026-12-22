@@ -2,11 +2,14 @@
 
 import datetime
 import json
+import pathlib
 import sys
 import threading
+import time
 from typing import Any
 
 import httpx
+import psutil
 import pytest
 import tenacity
 from pytest_mock import plugin
@@ -330,14 +333,15 @@ def testStart_whenCalledOnce_keepsPolling(mocker: plugin.MockerFixture) -> None:
 
     def _process() -> None:
         if process_pending_tasks.call_count == 3:
-            handler.stop()
             polled_again.set()
 
     process_pending_tasks.side_effect = _process
 
     handler.start()
+    was_polled_again = polled_again.wait(timeout=5)
+    handler.stop()
 
-    assert polled_again.wait(timeout=5) is True
+    assert was_polled_again is True
 
 
 def testStart_whenTheWorkerIsAlive_doesNotStartAnotherOne(
@@ -360,10 +364,11 @@ def testStart_whenTheWorkerIsAlive_doesNotStartAnotherOne(
     handler.start()
     started.wait(timeout=5)
     handler.start()
-    handler.stop()
+    calls_count = process_pending_tasks.call_count
     release.set()
+    handler.stop()
 
-    assert process_pending_tasks.call_count == 1
+    assert calls_count == 1
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
@@ -378,7 +383,6 @@ def testStart_whenTheWorkerCrashed_startsAnotherOne(
     def _process() -> None:
         if process_pending_tasks.call_count == 1:
             raise RuntimeError("unexpected")
-        handler.stop()
         restarted.set()
 
     process_pending_tasks = mocker.patch.object(
@@ -389,8 +393,63 @@ def testStart_whenTheWorkerCrashed_startsAnotherOne(
         handler.start()
         if restarted.wait(timeout=0.1) is True:
             break
+    handler.stop()
 
     assert restarted.is_set() is True
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="The command runner uses a POSIX shell and process groups",
+)
+def testStop_whileACommandRuns_killsItAndReportsIt(
+    mocker: plugin.MockerFixture, tmp_path: pathlib.Path
+) -> None:
+    pid_file = tmp_path / "pid"
+    payload = json.dumps({"command": f"echo $$ > {pid_file}; exec sleep 30"})
+    runner = _runner(
+        mocker, tasks=[{"id": "25", "kind": "COMMAND", "payload": payload}]
+    )
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.start()
+    for _ in range(50):
+        if pid_file.exists() is True and pid_file.read_text() != "":
+            break
+        time.sleep(0.1)
+    handler.stop()
+
+    assert psutil.pid_exists(int(pid_file.read_text())) is False
+    [completion] = _completions(runner)
+    assert completion["succeeded"] is False
+    assert "The scanner stopped" in completion["result"]["error"]
+
+
+def testStop_whenFetchedTasksAreWaiting_doesNotRunThem(
+    mocker: plugin.MockerFixture,
+) -> None:
+    fetching = threading.Event()
+    fetched = threading.Event()
+
+    def _execute(request: Any) -> dict[str, Any]:
+        fetching.set()
+        fetched.wait(timeout=5)
+        return {"data": {"scannerTasks": [_reachability_task("26", [])]}}
+
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = _execute
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    handler.start()
+    fetching.wait(timeout=5)
+    threading.Timer(0.2, fetched.set).start()
+    handler.stop()
+
+    runner.execute.assert_called_once()
 
 
 def testProcessPendingTasks_whenPayloadHasUnexpectedShape_completesTaskAsFailed(
@@ -761,11 +820,11 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
 
     handler.start()
     fetching.wait(timeout=5)
-    handler.stop()
     with handler.pause() as paused:
         fetched.set()
         claimed_during_pause = claimed.wait(timeout=0.3)
     completed_after_pause = completed.wait(timeout=5)
+    handler.stop()
 
     assert paused is True
     assert claimed_during_pause is False
