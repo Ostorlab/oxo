@@ -1,6 +1,7 @@
 """Requests to list, claim and complete the tasks the platform queues for a scanner."""
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from ostorlab.apis import request
@@ -64,7 +65,9 @@ class ClaimScannerTaskAPIRequest(request.APIRequest):
 class CompleteScannerTaskAPIRequest(request.APIRequest):
     """Stores the result of a running task of the scanner."""
 
-    def __init__(self, task_id: int, succeeded: bool, result: dict[str, Any]) -> None:
+    def __init__(
+        self, task_id: int, succeeded: bool, result: Mapping[str, Any]
+    ) -> None:
         self._task_id = task_id
         self._succeeded = succeeded
         self._result = result

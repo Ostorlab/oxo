@@ -92,6 +92,8 @@ class ScanHandler:
         self._docker_client = docker.from_env()
 
     def close(self) -> None:
+        if self._scanner_task_handler is not None:
+            self._scanner_task_handler.stop()
         self._docker_client.close()
 
     def handle_messages(
@@ -103,8 +105,9 @@ class ScanHandler:
         logger.info("Starting main API polling loop.")
 
         while True:
+            # On every turn, to bring the worker back if an unexpected error ended it.
             if self._scanner_task_handler is not None:
-                self._scanner_task_handler.poll()
+                self._scanner_task_handler.start()
 
             running_universes = self._count_running_universes()
             if (

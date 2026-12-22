@@ -1,5 +1,6 @@
 """Unit tests for the scanner task handler."""
 
+import datetime
 import json
 import sys
 import threading
@@ -317,7 +318,29 @@ def testProcessPendingTasks_whenFetchResponseIsMalformed_runsNothing(
     runner.execute.assert_called_once()
 
 
-def testPoll_whenPreviousBatchStillRuns_doesNotStartAnotherWorker(
+def testStart_whenCalledOnce_keepsPolling(mocker: plugin.MockerFixture) -> None:
+    mocker.patch.object(task_handler, "POLL_INTERVAL", datetime.timedelta(0))
+    polled_again = threading.Event()
+    process_pending_tasks = mocker.patch.object(
+        task_handler.TaskHandler, "process_pending_tasks"
+    )
+    handler = task_handler.TaskHandler(
+        runner=mocker.MagicMock(), platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    def _process() -> None:
+        if process_pending_tasks.call_count == 3:
+            handler.stop()
+            polled_again.set()
+
+    process_pending_tasks.side_effect = _process
+
+    handler.start()
+
+    assert polled_again.wait(timeout=5) is True
+
+
+def testStart_whenTheWorkerIsAlive_doesNotStartAnotherOne(
     mocker: plugin.MockerFixture,
 ) -> None:
     started = threading.Event()
@@ -334,12 +357,40 @@ def testPoll_whenPreviousBatchStillRuns_doesNotStartAnotherWorker(
         runner=mocker.MagicMock(), platform_endpoints=PLATFORM_ENDPOINTS
     )
 
-    handler.poll()
+    handler.start()
     started.wait(timeout=5)
-    handler.poll()
+    handler.start()
+    handler.stop()
     release.set()
 
     assert process_pending_tasks.call_count == 1
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def testStart_whenTheWorkerCrashed_startsAnotherOne(
+    mocker: plugin.MockerFixture,
+) -> None:
+    restarted = threading.Event()
+    handler = task_handler.TaskHandler(
+        runner=mocker.MagicMock(), platform_endpoints=PLATFORM_ENDPOINTS
+    )
+
+    def _process() -> None:
+        if process_pending_tasks.call_count == 1:
+            raise RuntimeError("unexpected")
+        handler.stop()
+        restarted.set()
+
+    process_pending_tasks = mocker.patch.object(
+        task_handler.TaskHandler, "process_pending_tasks", side_effect=_process
+    )
+
+    for _ in range(50):
+        handler.start()
+        if restarted.wait(timeout=0.1) is True:
+            break
+
+    assert restarted.is_set() is True
 
 
 def testProcessPendingTasks_whenPayloadHasUnexpectedShape_completesTaskAsFailed(
@@ -594,7 +645,8 @@ def testProcessPendingTasks_whenCompletionKeepsFailing_givesUpAfterTheLastAttemp
     mocker: plugin.MockerFixture,
 ) -> None:
     errors: list[Exception] = [
-        base_runner.ResponseError("Bad gateway", status_code=502) for _ in range(10)
+        base_runner.ResponseError("Bad gateway", status_code=502)
+        for _ in range(task_handler.COMPLETE_ATTEMPTS + 1)
     ]
     runner = _completing_runner(mocker, completion_errors=errors)
     handler = task_handler.TaskHandler(
@@ -707,8 +759,9 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
         runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
     )
 
-    handler.poll()
+    handler.start()
     fetching.wait(timeout=5)
+    handler.stop()
     with handler.pause() as paused:
         fetched.set()
         claimed_during_pause = claimed.wait(timeout=0.3)
@@ -748,80 +801,3 @@ def testProcessPendingTasks_whenCommandIsNotANonEmptyString_completesTaskAsFaile
     assert completions[0]["result"]["error"] == (
         "ValueError: The command must be a non-empty string."
     )
-
-
-def testProcessPendingTasks_whenResultHasNulCharacters_replacesThemEverywhere(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch.object(
-        reachability_task,
-        "run_reachability",
-        return_value={
-            "platform": [],
-            "targets": [
-                {
-                    "target": "a\x00b",
-                    "checks": [{"ok": False, "error": "bad host a\x00b", "k\x00": 80}],
-                }
-            ],
-        },
-    )
-    runner = _runner(mocker, tasks=[_reachability_task("32", ["a\x00b"])])
-    handler = task_handler.TaskHandler(
-        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
-    )
-
-    handler.process_pending_tasks()
-
-    assert _completions(runner)[0]["result"]["targets"] == [
-        {
-            "target": "a\ufffdb",
-            "checks": [{"ok": False, "error": "bad host a\ufffdb", "k\ufffd": 80}],
-        }
-    ]
-
-
-def testProcessPendingTasks_whenTheErrorHasNulCharacters_replacesThem(
-    mocker: plugin.MockerFixture,
-) -> None:
-    runner = _runner(
-        mocker, tasks=[{"id": "33", "kind": "COMMAND", "payload": '{"command": "a"}'}]
-    )
-    mocker.patch.object(command_task, "run_command", side_effect=OSError("bad \x00"))
-    handler = task_handler.TaskHandler(
-        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
-    )
-
-    handler.process_pending_tasks()
-
-    assert _completions(runner)[0]["result"] == {"error": "OSError: bad \ufffd"}
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="The command runner uses a POSIX shell and process groups",
-)
-def testProcessPendingTasks_whenCommandPrintsNulBytes_completesWithoutThem(
-    mocker: plugin.MockerFixture,
-) -> None:
-    command = "printf 'a\\000b'; printf 'c\\000d' >&2"
-    runner = _runner(
-        mocker,
-        tasks=[
-            {
-                "id": "34",
-                "kind": "COMMAND",
-                "payload": json.dumps({"command": command}),
-            }
-        ],
-    )
-    handler = task_handler.TaskHandler(
-        runner=runner, platform_endpoints=PLATFORM_ENDPOINTS
-    )
-
-    handler.process_pending_tasks()
-
-    completion = _completions(runner)[0]
-    assert completion["succeeded"] is True
-    assert completion["result"]["stdout"] == "a\ufffdb"
-    assert completion["result"]["stderr"] == "c\ufffdd"

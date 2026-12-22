@@ -1,6 +1,7 @@
 """Unit tests for scan handler module."""
 
 import contextlib
+import datetime
 import json
 import threading
 from typing import Any
@@ -782,7 +783,7 @@ def testHandleMessages_whenNothingIsInstalled_resumesTheScannerTasks(
     scanner_task_handler = task_handler.TaskHandler(
         runner=mocker.MagicMock(), platform_endpoints={}
     )
-    mocker.patch.object(scanner_task_handler, "poll")
+    mocker.patch.object(scanner_task_handler, "start")
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
     )
@@ -917,7 +918,7 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
     runner.execute.assert_called_once()
 
 
-def testHandleMessages_whenHostIsFull_stillPollsScannerTasks(
+def testHandleMessages_whenHostIsFull_keepsTheScannerTasksPolled(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch.object(
@@ -945,8 +946,56 @@ def testHandleMessages_whenHostIsFull_stillPollsScannerTasks(
     with pytest.raises(RuntimeError, match="stop"):
         scan_handler_instance.handle_messages(mocker.MagicMock())
 
-    assert scanner_task_handler.poll.call_count == 2
+    assert scanner_task_handler.start.call_count == 2
     fetch_scans.assert_not_called()
+
+
+def testHandleMessages_whileAScanIsStarting_keepsPollingScannerTasks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(task_handler, "POLL_INTERVAL", datetime.timedelta(0))
+    mocker.patch.object(
+        scan_handler.ScanHandler, "_count_running_universes", return_value=0
+    )
+    mocker.patch.object(
+        scan_handler.ScanHandler, "_fetch_available_scans", return_value=[{"id": "1"}]
+    )
+    mocker.patch.object(
+        scan_handler.ScanHandler, "_reserve_single_scan", return_value={"id": "1"}
+    )
+    scan_starting = threading.Event()
+    polled_twice_meanwhile = threading.Event()
+    polls_meanwhile: list[Any] = []
+
+    def _fetch_tasks(request: Any) -> dict[str, Any]:
+        if scan_starting.is_set() is True:
+            polls_meanwhile.append(request)
+        if len(polls_meanwhile) == 2:
+            polled_twice_meanwhile.set()
+        return {"data": {"scannerTasks": []}}
+
+    def _start_scan(**kwargs: Any) -> None:
+        scan_starting.set()
+        polled_twice_meanwhile.wait(timeout=5)
+        raise KeyboardInterrupt
+
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.callbacks.start_scan", side_effect=_start_scan
+    )
+    tasks_runner = mocker.MagicMock()
+    tasks_runner.execute.side_effect = _fetch_tasks
+    scanner_task_handler = task_handler.TaskHandler(
+        runner=tasks_runner, platform_endpoints={}
+    )
+    handler = scan_handler.ScanHandler(
+        state_reporter=mocker.MagicMock(), scanner_task_handler=scanner_task_handler
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        handler.handle_messages(runner=mocker.MagicMock())
+    handler.close()
+
+    assert polled_twice_meanwhile.is_set() is True
 
 
 def testStartScanLoop_whenStarted_checksTheEndpointsItUsesInReachabilityTasks(

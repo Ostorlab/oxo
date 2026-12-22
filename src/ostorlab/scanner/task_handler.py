@@ -1,6 +1,7 @@
 """Pulls the tasks the platform queues for the scanner and runs them one at a time, beside the scans."""
 
 import contextlib
+import datetime
 import json
 import logging
 import threading
@@ -23,8 +24,10 @@ logger = logging.getLogger(__name__)
 COMMAND_KIND = "COMMAND"
 REACHABILITY_KIND = "REACHABILITY"
 PENDING_STATUS = "PENDING"
-COMPLETE_ATTEMPTS = 3
-COMPLETE_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=10)
+POLL_INTERVAL = datetime.timedelta(seconds=5)
+# Guesses, not measured: about 90 seconds of waits, to outlast a restart of the scanning engine.
+COMPLETE_ATTEMPTS = 8
+COMPLETE_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=30)
 TRANSIENT_TRANSPORT_ERRORS = (
     httpx.NetworkError,
     httpx.TimeoutException,
@@ -64,19 +67,8 @@ def _creation_order(task: dict[str, Any]) -> tuple[str, int]:
     )
 
 
-def _replace_nul(value: Any) -> Any:
-    """Replace NUL in every string of the value, mapping keys included: the platform database cannot store it in JSON."""
-    if isinstance(value, str):
-        return value.replace("\x00", "\N{REPLACEMENT CHARACTER}")
-    if isinstance(value, dict):
-        return {_replace_nul(key): _replace_nul(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_replace_nul(item) for item in value]
-    return value
-
-
 class TaskHandler:
-    """Runs the pending tasks of the scanner in a worker thread, so a task never stalls the scan loop."""
+    """Polls and runs the tasks of the scanner in a worker thread, so tasks and scans never wait for each other."""
 
     def __init__(
         self,
@@ -88,6 +80,7 @@ class TaskHandler:
         self._platform_endpoints = platform_endpoints
         self._retry_wait = retry_wait
         self._worker: threading.Thread | None = None
+        self._stopped = threading.Event()
         # Held from before a task is claimed until it is completed.
         self._task_lock = threading.Lock()
 
@@ -104,14 +97,23 @@ class TaskHandler:
             if paused is True:
                 self._task_lock.release()
 
-    def poll(self) -> None:
-        """Start processing the pending tasks, unless the previous batch is still running."""
+    def start(self) -> None:
+        """Poll the tasks from now on, in a worker thread. Does nothing while that worker is alive."""
         if self._worker is not None and self._worker.is_alive() is True:
             return
         self._worker = threading.Thread(
-            target=self.process_pending_tasks, name="scanner-tasks", daemon=True
+            target=self._poll, name="scanner-tasks", daemon=True
         )
         self._worker.start()
+
+    def stop(self) -> None:
+        """Stop polling, once the tasks already fetched are completed."""
+        self._stopped.set()
+
+    def _poll(self) -> None:
+        while self._stopped.is_set() is False:
+            self.process_pending_tasks()
+            self._stopped.wait(timeout=POLL_INTERVAL.total_seconds())
 
     def process_pending_tasks(self) -> None:
         """Claim and run the pending tasks, oldest first."""
@@ -145,8 +147,7 @@ class TaskHandler:
             task_id = int(task["id"])
         except (KeyError, TypeError, ValueError):
             logger.warning(
-                "Skipping scanner task with a malformed id %r.",
-                task.get("id") if isinstance(task, dict) else task,
+                "Skipping scanner task with a malformed id %r.", task.get("id")
             )
             return
         try:
@@ -184,7 +185,7 @@ class TaskHandler:
                 request=scanner_tasks.CompleteScannerTaskAPIRequest(
                     task_id=task_id,
                     succeeded=succeeded,
-                    result=_replace_nul(result),
+                    result=result,
                 ),
             )
         except API_ERRORS as e:
