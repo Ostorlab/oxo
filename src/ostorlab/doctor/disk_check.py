@@ -24,12 +24,12 @@ def _docker_root_dir() -> str | None:
     """The directory where Docker stores its images, None when Docker does not answer."""
     try:
         with contextlib.closing(docker.from_env()) as client:
-            root_dir = client.info().get("DockerRootDir")
+            root_dir: str | None = client.info().get("DockerRootDir")
     except errors.DockerException:
         return None
-    if isinstance(root_dir, str) is True and len(root_dir) > 0:
-        return root_dir
-    return None
+    if root_dir is None or len(root_dir) == 0:
+        return None
+    return root_dir
 
 
 def check_disk(context: check.Context) -> check.CheckResult:
