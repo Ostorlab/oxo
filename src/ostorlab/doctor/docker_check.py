@@ -40,7 +40,7 @@ def _leftovers(client: docker.DockerClient) -> tuple[list[str], list[str]]:
             labels = (service.attrs.get("Spec") or {}).get("Labels") or {}
             universe = str(labels.get(UNIVERSE_LABEL))
             services_by_universe.setdefault(universe, []).append(str(service.name))
-            for task in service.tasks():
+            for task in service.tasks():  # type: ignore[no-untyped-call]
                 if (task.get("Status") or {}).get("State") in _ALIVE_TASK_STATES:
                     alive_universes.add(universe)
         networks = client.networks.list(names=[local_runtime.NETWORK_PREFIX])
