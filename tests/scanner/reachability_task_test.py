@@ -757,3 +757,28 @@ def testCheckTarget_whenTheRequestThreadCannotStart_closesTheClient(
 
     assert len(clients) == 1
     assert clients[0].is_closed is True
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        "socks9://proxyuser:proxysecret@proxy.invalid:1080",
+        "socks5://proxyuser:proxysecret@proxy.invalid:1080",
+        "http://proxyuser:proxysecret@proxy.invalid:notaport",
+    ],
+)
+def testRunReachability_whenTheProxyCannotBeUsed_failsTheHttpCheckWithoutItsCredentials(
+    monkeypatch: pytest.MonkeyPatch, proxy: str
+) -> None:
+    _set_proxy(monkeypatch, proxy=proxy)
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={"api": "http://platform.invalid"}, targets=[]
+    )
+
+    checks = result["platform"][0]["checks"]
+    assert [(check["check"], check["ok"]) for check in checks] == [("http", False)]
+    assert checks[0]["url"] == "http://platform.invalid"
+    assert "proxyuser" not in str(checks[0]["error"])
+    assert "proxysecret" not in str(checks[0]["error"])
+    assert reachability_task.is_successful(result) is False
