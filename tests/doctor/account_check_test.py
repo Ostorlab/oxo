@@ -12,7 +12,25 @@ from ostorlab.doctor import account_check
 from ostorlab.doctor import check
 
 _RUNNER = "ostorlab.doctor.account_check.authenticated_runner.AuthenticatedAPIRunner"
+_SCANNER_RUNNER = "ostorlab.doctor.account_check.scanner_runner.ScannerAPIRunner"
 CONTEXT = check.Context(api_key="key", scanner_id="scanner-uuid")
+_CAN_RUN = {
+    "data": {
+        "scanners": {
+            "scanners": [{"name": "scanner-1", "config": {"apiKey": "scanner-secret"}}]
+        }
+    }
+}
+
+
+@pytest.fixture(autouse=True)
+def _scanning_engine(mocker: plugin.MockerFixture) -> Any:
+    """By default the scanning engine knows the scanner key as the scanner of CONTEXT."""
+    runner = mocker.patch(_SCANNER_RUNNER)
+    runner.return_value.execute.return_value = {
+        "data": {"currentScanner": {"scannerId": "SCANNER-UUID"}}
+    }
+    return runner
 
 
 def _mock_response(mocker: plugin.MockerFixture, response: Any) -> None:
@@ -169,3 +187,86 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
     assert result is not None
     assert result.status == check.Status.ERROR
     assert result.summary == "scanner scanner-uuid not found"
+
+
+def testCheckAccount_whenTheScanningEngineKnowsTheKey_saysTheScannerIsRegistered(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+
+    result = account_check.check_account(
+        check.Context(
+            api_key="key",
+            scanner_id="scanner-uuid",
+            scanner_url="https://scanner.example.com/graphql",
+        )
+    )
+
+    assert result is not None
+    assert result.status == check.Status.OK
+    assert (
+        result.summary == "scanner scanner-1 is registered and its API key can run it"
+    )
+    _scanning_engine.assert_called_once_with(
+        api_key="scanner-secret", endpoint="https://scanner.example.com/graphql"
+    )
+
+
+def testCheckAccount_whenTheScanningEngineRefusesTheKey_returnsError(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
+        "Response status code is 401", status_code=401
+    )
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert (
+        result.summary == "scanner scanner-1 is not registered with the scanning engine"
+    )
+    assert "scanner-secret" not in str(result.to_dict())
+
+
+def testCheckAccount_whenTheKeyBelongsToAnotherScanner_returnsError(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.return_value = {
+        "data": {"currentScanner": {"scannerId": "other-uuid"}}
+    }
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert "another scanner" in result.summary
+
+
+def testCheckAccount_whenTheScanningEngineDoesNotKnowTheQuery_staysOk(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
+        'Response errors: Cannot query field "currentScanner" on type "Query".'
+    )
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.OK
+
+
+def testCheckAccount_whenTheScanningEngineIsUnreachable_returnsWarning(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = httpx.ConnectError("down")
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details == ["ConnectError"]

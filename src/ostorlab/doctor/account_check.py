@@ -3,9 +3,11 @@
 import httpx
 
 from ostorlab import configuration_manager
+from ostorlab.apis import current_scanner
 from ostorlab.apis import scanner_config
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
+from ostorlab.apis.runners import scanner_runner
 from ostorlab.doctor import check
 
 NAME = "Account"
@@ -76,8 +78,65 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             ],
             fix=_KEY_FIX,
         )
+    return _check_registration(context, scanner.get("name"), config["apiKey"])
+
+
+def _check_registration(
+    context: check.Context, scanner_name: str | None, scanner_key: str
+) -> check.CheckResult:
+    """Check that the scanning engine accepts the scanner key and knows it as this scanner."""
+    try:
+        response = scanner_runner.ScannerAPIRunner(
+            api_key=scanner_key, endpoint=context.scanner_url
+        ).execute(current_scanner.CurrentScannerAPIRequest())
+    except api_runner.ResponseError as e:
+        if e.status_code in (401, 403):
+            return check.CheckResult(
+                name=NAME,
+                status=check.Status.ERROR,
+                summary=f"scanner {scanner_name} is not registered with the scanning engine",
+                details=[
+                    "The scanning engine refuses the scanner key, so no scan can start."
+                ],
+                fix="Contact Ostorlab support with the scanner identifier.",
+            )
+        if "currentScanner" in str(e):
+            # A scanning engine that does not answer this query yet: the key could not be confirmed.
+            return check.CheckResult(
+                name=NAME,
+                status=check.Status.OK,
+                summary=f"API key can run scanner {scanner_name}",
+            )
+        return _unreachable_scanning_engine(e)
+    # ValueError: a body that is not JSON, e.g. a proxy page answering 200.
+    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
+        return _unreachable_scanning_engine(e)
+
+    registered_id = ((response.get("data") or {}).get("currentScanner") or {}).get(
+        "scannerId"
+    )
+    if (
+        registered_id is None
+        or str(registered_id).lower() != context.scanner_id.lower()
+    ):
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.ERROR,
+            summary=f"the scanner key is registered for another scanner than {context.scanner_id}",
+            fix="Contact Ostorlab support with the scanner identifier.",
+        )
     return check.CheckResult(
         name=NAME,
         status=check.Status.OK,
-        summary=f"API key can run scanner {scanner.get('name')}",
+        summary=f"scanner {scanner_name} is registered and its API key can run it",
+    )
+
+
+def _unreachable_scanning_engine(error: Exception) -> check.CheckResult:
+    return check.CheckResult(
+        name=NAME,
+        status=check.Status.WARNING,
+        summary="could not confirm the scanner registration with the scanning engine",
+        details=[type(error).__name__],
+        fix="Check the Ostorlab services check, then run the doctor again.",
     )
