@@ -42,6 +42,10 @@ def _unreadable(detail: str) -> check.CheckResult:
     )
 
 
+def _or_default(value: Any, default: Any) -> Any:
+    return default if value is None else value
+
+
 def check_account(context: check.Context) -> check.CheckResult | None:
     """Check that the API key works and can run the scanner. Only applies when a scanner id is given.
 
@@ -79,9 +83,16 @@ def check_account(context: check.Context) -> check.CheckResult | None:
 
     # A proxy can answer 200 with JSON that is not a GraphQL answer, e.g. [] or {"message": "blocked"}.
     data: Any = response.get("data") if isinstance(response, dict) is True else None
-    page: Any = (data.get("scanners") or {}) if isinstance(data, dict) is True else None
+    # Only null means "nothing found": a falsy value of the wrong type, e.g. [], is a mangled answer.
+    page: Any = (
+        _or_default(data.get("scanners"), {})
+        if isinstance(data, dict) is True
+        else None
+    )
     scanners: Any = (
-        (page.get("scanners") or []) if isinstance(page, dict) is True else None
+        _or_default(page.get("scanners"), [])
+        if isinstance(page, dict) is True
+        else None
     )
     if isinstance(scanners, list) is False or any(
         isinstance(scanner, dict) is False for scanner in scanners
@@ -95,7 +106,7 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             fix="Copy the scanner identifier from the Scanners page, and use an API key of the same organization.",
         )
     scanner = scanners[0]
-    config = scanner.get("config") or {}
+    config = _or_default(scanner.get("config"), {})
     if isinstance(config, dict) is False:
         return _unreadable("the answer is not a GraphQL answer")
     if config.get("apiKey") is None:
