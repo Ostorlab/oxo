@@ -1,6 +1,7 @@
 """Doctor check of the API key and the scanner it runs."""
 
 import json
+from typing import Any
 
 import httpx
 
@@ -29,6 +30,16 @@ def _error_detail(error: Exception) -> str:
     if message.startswith("Response status code is ") is True:
         return message.partition(":")[0]
     return message[:_MAX_DETAIL_LENGTH]
+
+
+def _unreadable(detail: str) -> check.CheckResult:
+    return check.CheckResult(
+        name=NAME,
+        status=check.Status.ERROR,
+        summary="could not read the scanner configuration",
+        details=[detail],
+        fix="Check the scanner identifier and the Ostorlab services check, then run the doctor again.",
+    )
 
 
 def check_account(context: check.Context) -> check.CheckResult | None:
@@ -62,19 +73,20 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             summary="the API key is refused",
             fix="The key is wrong, expired or revoked. " + _KEY_FIX,
         )
-    # ValueError: a body that is not JSON, e.g. a proxy page answering 200.
-    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
-        return check.CheckResult(
-            name=NAME,
-            status=check.Status.ERROR,
-            summary="could not read the scanner configuration",
-            details=[_error_detail(e)],
-            fix="Check the scanner identifier and the Ostorlab services check, then run the doctor again.",
-        )
+    # ValueError: a body that is not JSON, e.g. a proxy page answering 200. InvalidURL: a bad --api-url.
+    except (api_runner.Error, httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
+        return _unreadable(_error_detail(e))
 
-    scanners = ((response.get("data") or {}).get("scanners") or {}).get(
-        "scanners"
-    ) or []
+    # A proxy can answer 200 with JSON that is not a GraphQL answer, e.g. [] or {"message": "blocked"}.
+    data: Any = response.get("data") if isinstance(response, dict) is True else None
+    page: Any = (data.get("scanners") or {}) if isinstance(data, dict) is True else None
+    scanners: Any = (
+        (page.get("scanners") or []) if isinstance(page, dict) is True else None
+    )
+    if isinstance(scanners, list) is False or any(
+        isinstance(scanner, dict) is False for scanner in scanners
+    ):
+        return _unreadable("the answer is not a GraphQL answer")
     if len(scanners) == 0:
         return check.CheckResult(
             name=NAME,
