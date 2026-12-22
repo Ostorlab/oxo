@@ -2,6 +2,7 @@
 
 from importlib import metadata
 
+import httpx
 import pytest
 from pytest_mock import plugin
 
@@ -157,3 +158,19 @@ def testCheckScanner_whenAnArgumentValueIsDoctor_stillSeesTheScanner(
     result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
 
     assert result.summary == "oxo 2.31.0, scanner abc-123 running"
+
+
+def testCheckScanner_whenPypiCannotBeReached_saysTheVersionIsNotChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.auto_updater.httpx.get", side_effect=httpx.ConnectError("blocked")
+    )
+    _mock_processes(mocker, [])
+
+    result = scanner_check.check_scanner(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "could not check PyPI for a newer oxo version" in result.details
+    assert result.fix is not None
+    assert "Allow HTTPS to pypi.org" in result.fix
