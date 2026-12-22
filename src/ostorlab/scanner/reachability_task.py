@@ -28,6 +28,9 @@ CHECK_TIMEOUT = datetime.timedelta(seconds=10)
 MAX_CONCURRENT_CHECKS = 20
 TASK_TIMEOUT = datetime.timedelta(minutes=5)
 DEFAULT_PORTS = {"http": 80, "https": 443}
+MAX_PORT = 65535
+# `10.0.0.5:5432` or `[fd00::5]:5432`. A bare IPv6 address, which has several colons, does not match.
+HOST_AND_PORT = re.compile(r"(?P<host>\[[^\]]+\]|[^:]+):(?P<port>\d+)")
 
 
 class CheckDetails(TypedDict, total=False):
@@ -76,7 +79,8 @@ def _url_host(host: str) -> str:
 def _resolve(host: str, outcome: list[list[str] | Exception]) -> None:
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-        outcome.append(sorted({str(info[4][0]) for info in infos}))
+        # In the order of the resolver, the one in which the scans try the addresses too.
+        outcome.append(list(dict.fromkeys(str(info[4][0]) for info in infos)))
     # A host the idna codec cannot encode, like `example..com`, raises UnicodeError, a ValueError.
     except (OSError, ValueError) as e:
         outcome.append(e)
@@ -243,9 +247,19 @@ def _check_url(url: str, is_platform: bool) -> list[Check]:
     return checks
 
 
+def _without_brackets(host: str) -> str:
+    return host[1:-1] if host.startswith("[") and host.endswith("]") else host
+
+
+def _check_port(host: str, port: int) -> list[Check]:
+    if port > MAX_PORT:
+        error = ValueError(f"Port {port} is out of range.")
+        return [_failed("tcp", time.monotonic(), error)]
+    dns_check = _check_dns(host)
+    return [dns_check, _check_tcp(dns_check, port)]
+
+
 def _check_host(host: str) -> list[Check]:
-    if host.startswith("[") and host.endswith("]"):
-        host = host[1:-1]
     dns_check = _check_dns(host)
     checks = [dns_check]
     for scheme, port in DEFAULT_PORTS.items():
@@ -261,7 +275,8 @@ def check_target(target: str) -> TargetResult:
     """Resolve the target, connect to its port, and request it over HTTP(S).
 
     A URL is checked on its own port; a bare host or IP on ports 80 and 443, with an HTTP(S) request
-    on each port that accepts the connection.
+    on each port that accepts the connection. With `host:port`, what listens on the port is unknown,
+    so the check stops at the connection.
     """
     target = target.strip()
     if target == "":
@@ -269,11 +284,15 @@ def check_target(target: str) -> TargetResult:
             "target": target,
             "checks": [_failed("dns", time.monotonic(), ValueError("Empty target."))],
         }
-    checks = (
-        _check_url(target, is_platform=False)
-        if "://" in target
-        else _check_host(target)
-    )
+    host_and_port = HOST_AND_PORT.fullmatch(target)
+    if "://" in target:
+        checks = _check_url(target, is_platform=False)
+    elif host_and_port is not None:
+        checks = _check_port(
+            _without_brackets(host_and_port["host"]), int(host_and_port["port"])
+        )
+    else:
+        checks = _check_host(_without_brackets(target))
     return {"target": target, "checks": checks}
 
 
