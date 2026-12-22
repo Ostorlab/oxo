@@ -67,7 +67,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.ERROR,
-        summary=f"{len(blocked) + len(intercepted)} of {len(details)} endpoints not reachable",
+        summary=f"{sum(1 for result in probes if result.reachable is False)} of {len(details)} endpoints not reachable",
         details=details,
         fix=" ".join(fixes),
     )
