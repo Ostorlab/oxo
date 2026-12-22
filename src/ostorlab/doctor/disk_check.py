@@ -1,5 +1,6 @@
 """Doctor check of the free disk space where Docker stores the agent images."""
 
+import contextlib
 import shutil
 
 import docker
@@ -14,7 +15,7 @@ MIN_FREE_GIB = 30
 # Below this, the images of a large scan may not fit next to the ones already downloaded.
 RECOMMENDED_FREE_GIB = 100
 _FIX = (
-    "Free space with `docker system prune` (removes unused images and stopped containers), "
+    "Free space with docker system prune (removes unused images and stopped containers), "
     "or grow the disk. 250 GB is recommended for a scanner."
 )
 
@@ -22,9 +23,13 @@ _FIX = (
 def _docker_root_dir() -> str | None:
     """The directory where Docker stores its images, None when Docker does not answer."""
     try:
-        return str(docker.from_env().info().get("DockerRootDir") or "") or None
+        with contextlib.closing(docker.from_env()) as client:
+            root_dir: str | None = client.info().get("DockerRootDir")
     except errors.DockerException:
         return None
+    if root_dir is None or len(root_dir) == 0:
+        return None
+    return root_dir
 
 
 def check_disk(context: check.Context) -> check.CheckResult:
