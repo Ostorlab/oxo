@@ -184,10 +184,13 @@ def _start_periodic_persist_state(
     state_reporter: scanner_state_reporter.ScannerStateReporter,
     api_key: str | None = None,
     api_url: str | None = None,
+    scanner_url: str | None = None,
 ) -> NoReturn:
     # Runs in this background thread so that a slow check never delays the scan loop.
     try:
-        _run_doctor_at_start(state_reporter, api_key=api_key, api_url=api_url)
+        _run_doctor_at_start(
+            state_reporter, api_key=api_key, api_url=api_url, scanner_url=scanner_url
+        )
     except Exception:
         logger.exception("The doctor could not run, the scanner goes on without it.")
     while True:
@@ -341,6 +344,7 @@ def _run_doctor_at_start(
     state_reporter: scanner_state_reporter.ScannerStateReporter,
     api_key: str | None,
     api_url: str | None,
+    scanner_url: str | None = None,
 ) -> None:
     """Check the machine when the scanner starts, log what is wrong and send the results with the states.
 
@@ -348,13 +352,18 @@ def _run_doctor_at_start(
     """
     results = doctor.run_checks(
         doctor_check.Context(
-            api_key=api_key, scanner_id=state_reporter.scanner_id, api_url=api_url
+            api_key=api_key,
+            scanner_id=state_reporter.scanner_id,
+            api_url=api_url,
+            scanner_url=scanner_url,
         )
     )
     state_reporter.doctor_results = [result.to_dict() for result in results]
     for result in results:
         if result.status == doctor_check.Status.OK:
             logger.info("Doctor: %s: %s.", result.name, result.summary)
+        elif result.fix is None:
+            logger.warning("Doctor: %s: %s.", result.name, result.summary)
         else:
             logger.warning(
                 "Doctor: %s: %s. Fix: %s", result.name, result.summary, result.fix
@@ -396,7 +405,7 @@ def start_scanner(
 
     persist_thread = threading.Thread(
         target=_start_periodic_persist_state,
-        args=(state_reporter, api_key, api_url),
+        args=(state_reporter, api_key, api_url, scanner_url),
         daemon=True,
     )
     persist_thread.start()
