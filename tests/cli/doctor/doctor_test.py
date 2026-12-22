@@ -257,3 +257,23 @@ def testDoctor_whenTheSavedScannerHasAScannerUrl_usesIt(
 
     context = run_mock.call_args.args[0]
     assert context.scanner_url == "https://scanner.example.com/graphql"
+
+
+def testDoctor_withJson_writesTheMarksAsTheyAre(mocker: plugin.MockerFixture) -> None:
+    mocker.patch(
+        _RUN_CHECKS,
+        return_value=[
+            check.CheckResult(
+                name="Ostorlab services",
+                status=check.Status.OK,
+                summary="5 services reachable",
+                details=["✓ Ostorlab API (api.ostorlab.co:443)"],
+            )
+        ],
+    )
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor", "--json"])
+
+    assert "✓ Ostorlab API" in result.output
+    assert "\\u2713" not in result.output

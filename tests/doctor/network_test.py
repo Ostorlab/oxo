@@ -156,7 +156,7 @@ def testProbeFromContainer_whenTheContainerNeverEnds_raisesAndRemovesIt(
     container = client.containers.run.return_value
     container.wait.side_effect = requests_exceptions.ReadTimeout("read timed out")
 
-    with pytest.raises(network.ContainerProbeError, match="read timed out"):
+    with pytest.raises(network.ContainerProbeError, match="the connection times out"):
         network.probe_from_container(["https://api.example.com/", "http://10.0.0.5/"])
 
     assert container.wait.call_args.kwargs["timeout"] == 2 * 20 + 30

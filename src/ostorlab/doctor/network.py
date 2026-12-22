@@ -82,8 +82,9 @@ def describe(error: BaseException) -> str:
     ):
         return "the connection times out"
     message = str(error).strip()
-    if isinstance(error, OSError) is True and isinstance(error.strerror, str) is True:
-        message = str(error.strerror)
+    strerror = getattr(error, "strerror", None)
+    if isinstance(error, OSError) is True and isinstance(strerror, str) is True:
+        message = str(strerror)
     # e.g. requests' "HTTPConnectionPool(...): Max retries exceeded ... [Errno 111] Connection refused')": the
     # system error is the part that explains it.
     system_errors = re.findall(r"\[Errno -?\d+\] ([^'\")\]]+)", message)

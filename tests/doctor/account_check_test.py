@@ -272,7 +272,7 @@ def testCheckAccount_whenTheScanningEngineIsUnreachable_returnsWarning(
 
     assert result is not None
     assert result.status == check.Status.WARNING
-    assert result.details == ["ConnectError"]
+    assert result.details == ["could not connect to the scanning engine: down"]
 
 
 @pytest.mark.parametrize(
@@ -290,7 +290,14 @@ def testCheckAccount_whenTheScanningEngineIsUnreachable_returnsWarning(
             ),
             "Response status code is 502",
         ),
-        (json.JSONDecodeError("Expecting value", "<html>", 0), "JSONDecodeError"),
+        (
+            json.JSONDecodeError("Expecting value", "<html>", 0),
+            "the answer is not valid JSON",
+        ),
+        (
+            httpx.ConnectError("[Errno 111] Connection refused"),
+            "the connection is refused",
+        ),
         (
             ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
             "Unknown scheme for proxy URL URL('ftp://proxy:3128')",

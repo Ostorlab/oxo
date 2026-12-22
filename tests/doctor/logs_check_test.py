@@ -79,7 +79,7 @@ def testCheckLogs_whenTheWriteIsRefused_returnsWarningWithoutLeakingTheCredentia
     assert result is not None
     assert result.status == check.Status.WARNING
     assert result.summary == "could not send logs to Ostorlab"
-    assert "RefreshError" in result.details
+    assert "Google Cloud Logging refuses the logging credential" in result.details
     assert (
         result.fix is not None and "credential of this scanner is refused" in result.fix
     )
@@ -111,7 +111,7 @@ def testCheckLogs_whenTheWriteHangs_returnsWarningWithoutWaitingForIt(
     result = logs_check.check_logs(CONTEXT)
 
     assert result is not None
-    assert result.details[-1] == "TimeoutError"
+    assert result.details[-1] == "the write times out"
     assert time.monotonic() - start < 2
 
 
@@ -237,7 +237,7 @@ def testCheckLogs_whenTheCredentialCannotBeRead_saysSoInsteadOfRefused(
 
     assert result is not None
     assert result.status == check.Status.WARNING
-    assert result.details[-1] == "JSONDecodeError"
+    assert result.details[-1] == "the logging credential is not valid JSON"
     assert result.fix == (
         "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner "
         "identifier."
@@ -258,6 +258,22 @@ def testCheckLogs_whenTheLoggingApiRefusesTheCredential_saysItIsRefused(
     result = logs_check.check_logs(CONTEXT)
 
     assert result is not None
-    assert result.details[-1] == "Forbidden"
+    assert result.details[-1] == "Google Cloud Logging refuses the logging credential"
     assert result.fix is not None
     assert "credential of this scanner is refused" in result.fix
+
+
+def testCheckLogs_whenTheCredentialIsNotAServiceAccountKey_saysSoInPlainWords(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_credential(mocker, _CREDENTIAL)
+    from_info, _ = _mock_gcp(mocker)
+    from_info.side_effect = ValueError("missing fields token_uri, client_email")
+
+    result = logs_check.check_logs(CONTEXT)
+
+    assert result is not None
+    assert (
+        result.details[-1]
+        == "the logging credential is not a valid service account key"
+    )

@@ -161,7 +161,10 @@ def _write_failed(error: Exception) -> check.CheckResult:
         error,
         (google_auth_exceptions.GoogleAuthError, google_api_exceptions.ClientError),
     )
-    if isinstance(error, ValueError) is True:
+    if isinstance(error, json.JSONDecodeError) is True:
+        reason = "the logging credential is not valid JSON"
+        fix = "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner identifier."
+    elif isinstance(error, ValueError) is True:
         reason = "the logging credential is not a valid service account key"
         fix = "The logging credential of this scanner cannot be read: contact Ostorlab support with the scanner identifier."
     elif credential_refused is True:

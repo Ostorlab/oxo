@@ -165,7 +165,10 @@ def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
     result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "1 Ostorlab service not reachable: refused"
+    assert (
+        result.summary
+        == "1 Ostorlab service and 1 third-party service not reachable: refused"
+    )
     assert result.fix is not None
     assert "bus.example.com:30222, api.osv.dev:443" in result.fix
 
