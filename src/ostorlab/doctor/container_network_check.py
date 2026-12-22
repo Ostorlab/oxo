@@ -90,7 +90,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             status=check.Status.WARNING,
             summary="could not start a test container",
             details=[str(e)],
-            fix=f"Check that this machine can pull {network.PROBE_IMAGE} from Docker Hub.",
+            fix=f"Fix Docker first if the Docker check failed, then check that this machine can pull "
+            f"{network.PROBE_IMAGE} from Docker Hub.",
         )
 
     details = []
