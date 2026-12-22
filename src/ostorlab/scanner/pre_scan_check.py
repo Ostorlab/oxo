@@ -1,8 +1,8 @@
 """Checks of what a scan needs, run by the scanner right before starting it.
 
 Unlike `ostorlab doctor`, which checks the machine, these checks look at one scan: its agents, its targets and
-what an earlier attempt at the same scan may have left behind. They only report: a problem is logged and sent
-to the platform with the scanner state, the scan still starts.
+what an earlier attempt at the same scan may have left behind. They only report: each problem is written with its fix
+to the scanner's local log, nothing is sent to the platform, and the scan always starts.
 """
 
 import logging
@@ -105,47 +105,55 @@ def check_leftovers(scan_id: int) -> check.CheckResult:
     )
 
 
+def _log_problem(scan_id: Any, result: check.CheckResult) -> None:
+    """Write one line per problem to the local log: what is wrong, on what, and how to fix it."""
+    if result.status == check.Status.OK:
+        return
+    line = f"Scan {scan_id}: {result.name}: {result.summary}"
+    failed = [
+        detail.removeprefix("✗").strip()
+        for detail in result.details
+        if detail.startswith("✓") is False
+    ]
+    if len(failed) > 0:
+        line = f"{line} ({'; '.join(failed)})"
+    if result.fix is not None:
+        line = f"{line}. Fix: {result.fix}"
+    else:
+        line = f"{line}."
+    logger.warning(line)
+
+
 def run(
     request: dict[str, Any], api_key: str | None, api_url: str | None
 ) -> list[check.CheckResult]:
-    """Run the checks of a scan. Never raises: a check that fails is reported as a warning."""
+    """Run the checks of a scan and log each problem as soon as it is found. Never raises: a check that fails is
+    reported as a warning."""
     scan_id = request.get("id")
     results = []
-    # A check that does not apply, e.g. the disk check when Docker does not answer, gives None.
+    # Leftovers first: it is quick and must look before the scan creates its own services. A check that does not
+    # apply, e.g. the disk check when Docker does not answer, gives None.
     checks: list[Callable[[], check.CheckResult | None]] = [
+        lambda: check_leftovers(int(str(scan_id))),
         lambda: check_agents(request, api_key, api_url),
         lambda: disk_check.check_disk(check.Context()),
         lambda: container_network_check.check_container_network(
             check.Context(api_url=api_url, targets=tuple(_scan_targets(request)))
         ),
-        lambda: check_leftovers(int(str(scan_id))),
     ]
     for run_check in checks:
         try:
             result = run_check()
-            if result is not None:
-                results.append(result)
         except Exception as e:
             logger.exception("A pre-scan check of scan %s could not run.", scan_id)
-            results.append(
-                check.CheckResult(
-                    name="Pre-scan check",
-                    status=check.Status.WARNING,
-                    summary="could not run",
-                    details=[type(e).__name__],
-                )
+            result = check.CheckResult(
+                name="Pre-scan check",
+                status=check.Status.WARNING,
+                summary="could not run",
+                details=[type(e).__name__],
             )
-    for result in results:
-        if result.status == check.Status.OK:
+        if result is None:
             continue
-        if result.fix is None:
-            logger.warning("Scan %s: %s: %s.", scan_id, result.name, result.summary)
-        else:
-            logger.warning(
-                "Scan %s: %s: %s. Fix: %s",
-                scan_id,
-                result.name,
-                result.summary,
-                result.fix,
-            )
+        results.append(result)
+        _log_problem(scan_id, result)
     return results
