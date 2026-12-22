@@ -10,6 +10,7 @@ from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import doctor
 from ostorlab.doctor import host_size_check
+from ostorlab.doctor import ostorlab_services_check
 
 
 def _ok(context: check.Context | None = None) -> check.CheckResult:
@@ -88,3 +89,9 @@ def testRunChecks_whenACheckCrashes_logsTheTracebackOnlyAtDebugLevel(
 
     assert [record.levelno for record in caplog.records] == [logging.DEBUG]
     assert caplog.records[0].exc_info is not None
+
+
+def testDefaultChecks_always_includesTheOstorlabServicesCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert ostorlab_services_check.check_ostorlab_services in checks
