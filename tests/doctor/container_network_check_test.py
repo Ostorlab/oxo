@@ -137,25 +137,32 @@ def testCheckContainerNetwork_whenTestContainerCannotRun_returnsWarning(
     assert result.fix is not None and "Fix Docker first" in result.fix
 
 
-def testOverlaps_whenDockerSubnetCoversACompanyRoute_reportsIt(
+def testOverlaps_whenDockerSubnetsCoverCompanyRoutes_reportsEachOne(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
         f"{_MODULE}._host_routes",
-        return_value=[ipaddress.IPv4Network("172.18.4.0/24")],
+        return_value=[
+            ipaddress.IPv4Network("172.18.4.0/24"),
+            ipaddress.IPv4Network("172.19.8.0/24"),
+        ],
     )
     mocker.patch(
         f"{_MODULE}._docker_subnets",
         return_value={
-            "bridge": ipaddress.IPv4Network("172.17.0.0/16"),
-            "ostorlab": ipaddress.IPv4Network("172.18.0.0/16"),
+            "bridge": [ipaddress.IPv4Network("172.17.0.0/16")],
+            "ostorlab": [
+                ipaddress.IPv4Network("172.18.0.0/16"),
+                ipaddress.IPv4Network("172.19.0.0/16"),
+            ],
         },
     )
 
     overlaps = container_network_check._overlaps()
 
     assert overlaps == [
-        "Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24"
+        "Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24",
+        "Docker network ostorlab (172.19.0.0/16) overlaps 172.19.8.0/24",
     ]
 
 
@@ -174,3 +181,67 @@ def testHostRoutes_skipsDefaultRouteAndDockerInterfaces(
     result = container_network_check._host_routes()
 
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
+
+
+def testCheckContainerNetwork_whenOneTargetIsBlockedForContainersAndOneEverywhere_fixesBoth(
+    mocker: plugin.MockerFixture,
+) -> None:
+    unreachable = "https://unreachable.example.com/"
+    _mock_probes(
+        mocker,
+        container_blocked={TARGET, unreachable},
+        host_blocked={unreachable},
+    )
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET, unreachable))
+    )
+
+    assert result.status == check.Status.ERROR
+    assert result.fix is not None
+    assert "blocks container traffic to intranet.example.com:443" in result.fix
+    assert "Open access from this machine to unreachable.example.com:443." in result.fix
+
+
+def testCheckContainerNetwork_whenThisMachineUsesAProxy_saysContainersDoNotUseIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET})
+    mocker.patch.dict(
+        f"{_MODULE}.os.environ", {"HTTPS_PROXY": "http://proxy:3128"}, clear=True
+    )
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.fix is not None
+    assert "through the proxy in HTTPS_PROXY" in result.fix
+
+
+def testCheckContainerNetwork_whenATargetHasNoScheme_probesItOverHttps(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=("intranet.example.com",))
+    )
+
+    assert result.status == check.Status.OK
+    assert "✓ Target https://intranet.example.com" in result.details
+
+
+def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=("ftp://files.example.com",))
+    )
+
+    assert result.status == check.Status.WARNING
+    assert "✗ Target ftp://files.example.com: not a URL" in result.details
+    assert result.fix is not None
+    assert "None:" not in result.fix
