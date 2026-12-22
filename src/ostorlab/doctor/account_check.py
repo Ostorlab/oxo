@@ -153,13 +153,28 @@ def _check_registration(
                 summary=f"API key can run scanner {scanner_name}",
             )
         return _unreachable_scanning_engine(e)
-    # ValueError: a body that is not JSON, e.g. a proxy page answering 200.
-    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
+    # ValueError: a body that is not JSON, e.g. a proxy page answering 200. AttributeError: JSON that is
+    # not an object. InvalidURL: a bad --scanner-url.
+    except (
+        api_runner.Error,
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        ValueError,
+        AttributeError,
+    ) as e:
         return _unreachable_scanning_engine(e)
 
-    registered_id = ((response.get("data") or {}).get("currentScanner") or {}).get(
-        "scannerId"
+    data: Any = _or_default(response.get("data"), {})
+    current: Any = (
+        _or_default(data.get("currentScanner"), {})
+        if isinstance(data, dict) is True
+        else None
     )
+    if isinstance(current, dict) is False:
+        return _unreachable_scanning_engine(
+            ValueError("the answer is not a GraphQL answer")
+        )
+    registered_id = current.get("scannerId")
     if registered_id is None:
         return check.CheckResult(
             name=NAME,

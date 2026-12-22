@@ -357,3 +357,31 @@ def testCheckAccount_whenTheKeyBelongsToNoScanner_saysTheEngineDoesNotKnowIt(
         result.summary
         == "the scanning engine does not know the scanner key as any scanner"
     )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        AttributeError("'list' object has no attribute 'get'"),
+        httpx.InvalidURL("Invalid port: 'notaport'"),
+        {"data": {"currentScanner": "blocked"}},
+        {"data": ["blocked"]},
+    ],
+)
+def testCheckAccount_whenTheScanningEngineAnswerIsMangled_returnsWarning(
+    mocker: plugin.MockerFixture, _scanning_engine: Any, answer: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    if isinstance(answer, Exception):
+        _scanning_engine.return_value.execute.side_effect = answer
+    else:
+        _scanning_engine.return_value.execute.return_value = answer
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert (
+        result.summary
+        == "could not confirm the scanner registration with the scanning engine"
+    )

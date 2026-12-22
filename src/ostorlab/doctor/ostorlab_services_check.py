@@ -85,17 +85,18 @@ def _platform_services(context: check.Context) -> list[Service] | None:
     """The services listed by the platform for this scanner, None when it gives none."""
     if context.scanner_id is None:
         return None
-    if (
-        context.api_key is None
-        and configuration_manager.ConfigurationManager().authorization_token is None
-    ):
-        return None
-    runner = authenticated_runner.AuthenticatedAPIRunner(
-        api_key=context.api_key,
-        endpoint=context.api_url,
-        timeout=account_check.API_TIMEOUT_SECONDS,
-    )
     try:
+        # A corrupt token file raises here: fall back to the built-in list.
+        if (
+            context.api_key is None
+            and configuration_manager.ConfigurationManager().authorization_token is None
+        ):
+            return None
+        runner = authenticated_runner.AuthenticatedAPIRunner(
+            api_key=context.api_key,
+            endpoint=context.api_url,
+            timeout=account_check.API_TIMEOUT_SECONDS,
+        )
         try:
             response = runner.execute(
                 scanner_doctor_hosts.ScannerDoctorHostsAPIRequest(
@@ -111,21 +112,40 @@ def _platform_services(context: check.Context) -> list[Service] | None:
                     scanner_id=context.scanner_id, with_ip_allowlist=False
                 )
             )
-    # ValueError: a body that is not JSON. An older platform answers an error for the unknown field.
-    except (api_runner.Error, httpx.HTTPError, ValueError) as e:
+    # ValueError: a body that is not JSON. AttributeError: JSON that is not an object, e.g. [].
+    except (
+        api_runner.Error,
+        httpx.HTTPError,
+        httpx.InvalidURL,
+        ValueError,
+        AttributeError,
+    ) as e:
         logger.debug("Could not get the hosts to check from the platform: %s", e)
         return None
-    scanners = ((response.get("data") or {}).get("scanners") or {}).get(
-        "scanners"
-    ) or []
-    if len(scanners) == 0:
+    try:
+        scanners = ((response.get("data") or {}).get("scanners") or {}).get(
+            "scanners"
+        ) or []
+        hosts = (
+            (scanners[0].get("config") or {}).get("doctorHosts") or []
+            if len(scanners) > 0
+            else []
+        )
+        hosts = list(hosts)
+    except (AttributeError, KeyError, TypeError, IndexError):
+        # A proxy can answer 200 with JSON that is not a GraphQL answer.
+        logger.debug("The platform answered the hosts query in an unknown shape.")
         return None
-    hosts = (scanners[0].get("config") or {}).get("doctorHosts") or []
+    if len(hosts) == 0:
+        return None
     services = []
     for host in hosts:
         try:
             owner = Owner(host["owner"])
             scheme = str(host["scheme"]).lower()
+            port = int(host["port"])
+            if scheme not in ("http", "https", "tcp") or (1 <= port <= 65535) is False:
+                raise ValueError(f"unsupported host {scheme}:{port}")
             name = str(host.get("purpose") or host["host"])
             ip_allowlist = host.get("ipAllowlist") is True
             if scheme == "tcp":
@@ -134,7 +154,7 @@ def _platform_services(context: check.Context) -> list[Service] | None:
                         name=name,
                         owner=owner,
                         host=str(host["host"]),
-                        port=int(host["port"]),
+                        port=port,
                         ip_allowlist=ip_allowlist,
                     )
                 )
@@ -143,7 +163,7 @@ def _platform_services(context: check.Context) -> list[Service] | None:
                     Service(
                         name=name,
                         owner=owner,
-                        url=f"{scheme}://{host['host']}:{int(host['port'])}/",
+                        url=f"{scheme}://{host['host']}:{port}/",
                         ip_allowlist=ip_allowlist,
                     )
                 )
@@ -197,7 +217,8 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         details.append(
             f"✗ {service.name}{third_party} ({service.address}): {result.error}"
         )
-        if result.tls_intercepted is True:
+        # A custom API and scanner API can share a host: name it once in the fix.
+        if result.tls_intercepted is True and service.address not in intercepted:
             intercepted.append(service.address)
         if result.error == IP_NOT_ALLOWED_ERROR:
             ip_not_allowed.append(service.address)
@@ -215,7 +236,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     fixes = []
     not_intercepted = [
         address
-        for address in ostorlab_blocked + third_party_blocked
+        for address in dict.fromkeys(ostorlab_blocked + third_party_blocked)
         if address not in intercepted and address not in ip_not_allowed
     ]
     if len(not_intercepted) > 0:

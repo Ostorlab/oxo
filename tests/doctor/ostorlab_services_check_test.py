@@ -3,6 +3,7 @@
 from typing import Any
 
 import httpx
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.apis.runners import runner as api_runner
@@ -288,3 +289,89 @@ def testCheckOstorlabServices_whenThePlatformDoesNotKnowIpAllowlist_asksAgainWit
     retry = runner.return_value.execute.call_args_list[1].args[0]
     assert retry.query is not None and "ipAllowlist" not in retry.query
     assert "tcp://bus.example.com:30222" in probed
+
+
+def testCheckOstorlabServices_whenTwoBlockedEndpointsShareAHost_namesItOnceInTheFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(
+            url=url, reachable="127.0.0.1" not in url, error="the connection is refused"
+        ),
+    )
+    context = check.Context(
+        api_url="https://127.0.0.1:8443/apis/graphql",
+        scanner_url="https://127.0.0.1:8443/scanner/graphql",
+    )
+
+    result = ostorlab_services_check.check_ostorlab_services(context)
+
+    assert result.fix is not None
+    assert "Allow outbound traffic to 127.0.0.1:8443. " in result.fix
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.InvalidURL("Invalid port: 'notaport'"),
+        AttributeError("'list' object has no attribute 'get'"),
+        {"data": ["blocked"]},
+        {"data": {"scanners": {"scanners": "blocked"}}},
+    ],
+)
+def testCheckOstorlabServices_whenThePlatformAnswerIsMangled_usesTheBuiltInList(
+    mocker: plugin.MockerFixture, answer: Any
+) -> None:
+    runner = mocker.patch(_RUNNER)
+    if isinstance(answer, Exception):
+        runner.return_value.execute.side_effect = answer
+    else:
+        runner.return_value.execute.return_value = answer
+    probed = _mock_probes(mocker)
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert result.summary == "5 services reachable"
+    assert len(probed) == 5
+
+
+def testCheckOstorlabServices_whenTheTokenFileIsCorrupt_usesTheBuiltInList(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.configuration_manager.ConfigurationManager",
+        side_effect=ValueError("Expecting value: line 1 column 1 (char 0)"),
+    )
+    probed = _mock_probes(mocker)
+
+    result = ostorlab_services_check.check_ostorlab_services(
+        check.Context(scanner_id="scanner-uuid")
+    )
+
+    assert result.summary == "5 services reachable"
+    assert len(probed) == 5
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        {
+            "host": "big.example.com",
+            "port": 70000,
+            "scheme": "https",
+            "owner": "OSTORLAB",
+        },
+        {"host": "ftp.example.com", "port": 21, "scheme": "ftp", "owner": "OSTORLAB"},
+    ],
+)
+def testCheckOstorlabServices_withAHostOfAnUnsupportedPortOrScheme_skipsIt(
+    mocker: plugin.MockerFixture, host: dict[str, Any]
+) -> None:
+    _mock_platform(mocker, [*_PLATFORM_HOSTS, host])
+    probed = _mock_probes(mocker)
+
+    result = ostorlab_services_check.check_ostorlab_services(_SCANNER)
+
+    assert all(str(host["host"]) not in url for url in probed)
+    assert result.status == check.Status.OK
