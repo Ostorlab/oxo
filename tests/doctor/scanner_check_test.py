@@ -116,6 +116,7 @@ def testCheckScanner_whenPackageMetadataIsMissing_showsUnknownVersion(
         ["ostorlab", "scanner", "--scanner-id=abc-1234"],
         ["ostorlab", "scanner", "--log-file", "/var/log/abc-123.log"],
         ["ostorlab", "scanner", "--scanner-id"],
+        ["ostorlab", "scanner", "doctor", "--scanner-id", "abc-123"],
     ],
 )
 def testCheckScanner_whenOnlyASimilarArgumentMatches_returnsNotRunning(
