@@ -1,6 +1,9 @@
 """Unit tests for running the doctor checks."""
 
 import functools
+import logging
+
+import pytest
 
 from ostorlab.doctor import check
 from ostorlab.doctor import disk_check
@@ -74,3 +77,14 @@ def testDefaultChecks_always_includesTheHostSizeCheck() -> None:
     checks = doctor.DEFAULT_CHECKS
 
     assert host_size_check.check_host_size in checks
+
+
+def testRunChecks_whenACheckCrashes_logsTheTracebackOnlyAtDebugLevel(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="ostorlab.doctor.doctor")
+
+    doctor.run_checks(check.Context(), [_crash])
+
+    assert [record.levelno for record in caplog.records] == [logging.DEBUG]
+    assert caplog.records[0].exc_info is not None
