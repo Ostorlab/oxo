@@ -855,6 +855,7 @@ def testScannerCommandInvocation_always_savesTheScannerForTheDoctor(
     mocker: plugin.MockerFixture, _save_credentials_mock: Any
 ) -> None:
     mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
+    mocker.patch(_FETCH_RUNNER_TARGET)
     runner = click_testing.CliRunner()
 
     runner.invoke(
@@ -878,3 +879,18 @@ def testScannerCommandInvocation_withoutScannerId_exitsWithUsageError(
     assert result.exit_code == 2
     assert "Missing option '--scanner-id'" in result.output
     start_scanner_mock.assert_not_called()
+
+
+def testScannerCommandInvocation_whenScannerIdBeforeTheSubCommand_exitsWithUsageError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    doctor_mock = mocker.patch("ostorlab.cli.doctor.doctor.doctor_runner.run_checks")
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli, ["scanner", "--scanner-id", "scanner-1", "doctor"]
+    )
+
+    assert result.exit_code == 2
+    assert "Put the options after the sub-command" in result.output
+    doctor_mock.assert_not_called()
