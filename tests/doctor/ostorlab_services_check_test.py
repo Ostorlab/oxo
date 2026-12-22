@@ -309,6 +309,7 @@ def testCheckOstorlabServices_whenTwoBlockedEndpointsShareAHost_namesItOnceInThe
 
     assert result.fix is not None
     assert "Allow outbound traffic to 127.0.0.1:8443. " in result.fix
+    assert result.summary == "2 Ostorlab services not reachable"
 
 
 @pytest.mark.parametrize(
