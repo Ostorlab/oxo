@@ -130,6 +130,7 @@ def testReport_whenPlatformRefusesDoctorResults_resendsTheStateWithoutThem(
     assert runner_mock.return_value.execute.call_count == 2
     retry = runner_mock.return_value.execute.call_args_list[1].args[0]
     assert "doctorResults" not in json.loads(retry.data["variables"])["scannerState"]
+    assert reporter.doctor_results is None
 
 
 def testReport_withoutDoctorResults_doesNotSendTheField(
@@ -164,3 +165,23 @@ def testReport_whenPlatformRefusesAStateWithoutDoctorResults_raises(
         reporter.report()
 
     assert runner_mock.return_value.execute.call_count == 1
+
+
+def testReport_whenTheRetryAlsoFails_keepsTheDoctorResults(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.side_effect = api_runner.ResponseError(
+        "Response errors: scanner not found"
+    )
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+    reporter.doctor_results = _DOCTOR_RESULTS
+
+    with pytest.raises(api_runner.ResponseError):
+        reporter.report()
+
+    assert reporter.doctor_results == _DOCTOR_RESULTS

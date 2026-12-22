@@ -1,5 +1,6 @@
 """Reporter logic to read the scanner state periodically and send it to the backend."""
 
+import dataclasses
 import logging
 from typing import Any
 from typing import Optional
@@ -85,8 +86,10 @@ class ScannerStateReporter:
             logger.warning(
                 "The platform refused the doctor results, reporting the state without them."
             )
-            state.doctor_results = None
+            state = dataclasses.replace(state, doctor_results=None)
             _ = runner.execute(add_scanner_state.AddScannerStateAPIRequest(state=state))
+            # The state went through without them: stop sending them for the life of this scanner.
+            self.doctor_results = None
 
     def report(self) -> None:
         """Capture the current state of the scanner and persist it."""
