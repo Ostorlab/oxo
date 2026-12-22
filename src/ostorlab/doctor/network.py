@@ -1,0 +1,153 @@
+"""Reach a URL from this machine or from inside a container, to tell apart network problems."""
+
+import contextlib
+import dataclasses
+import ssl
+import urllib.parse
+
+import docker
+import httpx
+from docker import errors
+from requests import exceptions as requests_exceptions
+
+from ostorlab import exceptions
+
+PROBE_TIMEOUT_SECONDS = 10
+# Added to the time the probe script can take at worst, for the container to start and stop.
+CONTAINER_MARGIN_SECONDS = 30
+# Small public image with curl, used to test the network as the scan agents see it.
+PROBE_IMAGE = "curlimages/curl:8.11.1"
+# Exit codes of curl, see https://curl.se/libcurl/c/libcurl-errors.html
+_CURL_ERRORS = {
+    6: "the name does not resolve",
+    7: "the connection is refused",
+    28: "the connection times out",
+    35: "the TLS handshake fails",
+    60: "the certificate is not trusted",
+}
+_PROBE_SCRIPT = (
+    'for url in "$@"; do '
+    'curl -k -s -o /dev/null --connect-timeout {timeout} --max-time {max_time} "$url"; '
+    'echo "$? $url"; '
+    "done"
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class ProbeResult:
+    """Outcome of reaching a URL.
+
+    Attributes:
+        url: The URL.
+        reachable: Whether the server answered, whatever the HTTP status.
+        error: Why it could not be reached, None when it was.
+        tls_intercepted: Whether a certificate that is not trusted was presented, usually a proxy inspecting HTTPS.
+    """
+
+    url: str
+    reachable: bool
+    error: str | None = None
+    tls_intercepted: bool = False
+
+
+def host_port(url: str) -> str:
+    """The host:port of a URL, as written in firewall rules."""
+    parsed = urllib.parse.urlparse(url)
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    return f"{parsed.hostname}:{port}"
+
+
+def _is_certificate_error(exception: BaseException) -> bool:
+    current: BaseException | None = exception
+    while current is not None:
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return True
+        if "CERTIFICATE_VERIFY_FAILED" in str(current):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def probe_from_host(url: str) -> ProbeResult:
+    """Reach a URL from this machine, through the proxy set in the environment if any."""
+    try:
+        httpx.get(url, timeout=PROBE_TIMEOUT_SECONDS, follow_redirects=False)
+    except httpx.TimeoutException:
+        return ProbeResult(url=url, reachable=False, error="the connection times out")
+    except (httpx.InvalidURL, ValueError) as e:
+        # An invalid URL, or a proxy set in the environment with a scheme httpx refuses, e.g. HTTPS_PROXY=ftp://proxy:3128.
+        return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
+    except httpx.HTTPError as e:
+        if _is_certificate_error(e) is True:
+            return ProbeResult(
+                url=url,
+                reachable=False,
+                error="the certificate is not trusted, HTTPS is likely inspected by a proxy",
+                tls_intercepted=True,
+            )
+        return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
+    return ProbeResult(url=url, reachable=True)
+
+
+class ContainerProbeError(exceptions.OstorlabError):
+    """The test container could not run."""
+
+
+def probe_from_container(
+    urls: list[str], network: str | None = None
+) -> dict[str, ProbeResult]:
+    """Reach URLs from inside a container, the way the scan agents do.
+
+    Certificates are not verified here: this only tests the network path, TLS interception is tested from the host.
+
+    Raises:
+        ContainerProbeError: when the test container cannot run.
+    """
+    if len(urls) == 0:
+        return {}
+    script = _PROBE_SCRIPT.format(
+        timeout=PROBE_TIMEOUT_SECONDS, max_time=PROBE_TIMEOUT_SECONDS * 2
+    )
+    try:
+        with contextlib.closing(docker.from_env()) as client:
+            container = client.containers.run(
+                PROBE_IMAGE,
+                entrypoint=["sh", "-c", script, "sh", *urls],
+                network=network,
+                detach=True,
+            )
+            try:
+                # Bounded: without a timeout, a container that never ends would hang the doctor.
+                container.wait(
+                    timeout=len(urls) * PROBE_TIMEOUT_SECONDS * 2
+                    + CONTAINER_MARGIN_SECONDS
+                )
+                output = container.logs(stdout=True, stderr=True).decode(
+                    errors="replace"
+                )
+            finally:
+                container.remove(force=True)
+    # docker-py lets the timeouts of its HTTP client through as requests errors.
+    except (errors.DockerException, requests_exceptions.RequestException) as e:
+        raise ContainerProbeError(str(e) or type(e).__name__) from e
+
+    results = {}
+    for line in output.splitlines():
+        code, _, url = line.partition(" ")
+        if url not in urls or code.isdigit() is False:
+            continue
+        exit_code = int(code)
+        if exit_code == 0:
+            results[url] = ProbeResult(url=url, reachable=True)
+        else:
+            results[url] = ProbeResult(
+                url=url,
+                reachable=False,
+                error=_CURL_ERRORS.get(exit_code, f"curl exits with code {exit_code}"),
+            )
+    missing = [url for url in urls if url not in results]
+    if len(missing) > 0:
+        raise ContainerProbeError(
+            f"the test container gave no result for {', '.join(missing)}: {output.strip()}"
+        )
+    return results
