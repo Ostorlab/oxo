@@ -45,14 +45,20 @@ def render(results: Sequence[check.CheckResult]) -> None:
     elif len(issues) == 0:
         console.print(rich_text.Text("• No issues found!", style="bold green"))
     else:
-        categories = f"{len(issues)} {'category' if len(issues) == 1 else 'categories'}"
-        if any(result.status == check.Status.ERROR for result in issues) is True:
+        problems = sum(1 for result in issues if result.status == check.Status.ERROR)
+        warnings = len(issues) - problems
+        found = []
+        if problems > 0:
+            found.append(f"{problems} problem{'' if problems == 1 else 's'}")
+        if warnings > 0:
+            found.append(f"{warnings} warning{'' if warnings == 1 else 's'}")
+        if problems > 0:
             closing = rich_text.Text(
-                f"✗ Doctor found problems in {categories}.", style="bold red"
+                f"✗ Doctor found {' and '.join(found)}.", style="bold red"
             )
         else:
             closing = rich_text.Text(
-                f"! Doctor found issues in {categories}.", style="bold yellow"
+                f"! Doctor found {' and '.join(found)}.", style="bold yellow"
             )
         console.print(closing)
 

@@ -69,7 +69,7 @@ def testDoctor_whenACheckFails_printsTheFixAndExitsZero(
     assert result.exit_code == 0
     assert "[✗] Docker: Docker is not running" in result.output
     assert "→ Install Docker and start it." in result.output
-    assert "✗ Doctor found problems in 2 categories." in result.output
+    assert "✗ Doctor found 1 problem and 1 warning." in result.output
 
 
 def testDoctor_withJsonFlag_printsTheResultsAsJson(
@@ -283,17 +283,43 @@ def testDoctor_withJson_writesTheMarksAsTheyAre(mocker: plugin.MockerFixture) ->
 
 
 @pytest.mark.parametrize(
-    "status,closing,style",
+    "statuses,closing,style",
     [
-        (check.Status.ERROR, "✗ Doctor found problems in 1 category.", "bold red"),
-        (check.Status.WARNING, "! Doctor found issues in 1 category.", "bold yellow"),
+        ([check.Status.ERROR], "✗ Doctor found 1 problem.", "bold red"),
+        (
+            [check.Status.ERROR, check.Status.ERROR],
+            "✗ Doctor found 2 problems.",
+            "bold red",
+        ),
+        (
+            [check.Status.ERROR, check.Status.WARNING],
+            "✗ Doctor found 1 problem and 1 warning.",
+            "bold red",
+        ),
+        (
+            [check.Status.ERROR, check.Status.WARNING, check.Status.WARNING],
+            "✗ Doctor found 1 problem and 2 warnings.",
+            "bold red",
+        ),
+        ([check.Status.WARNING], "! Doctor found 1 warning.", "bold yellow"),
+        (
+            [check.Status.WARNING, check.Status.WARNING, check.Status.OK],
+            "! Doctor found 2 warnings.",
+            "bold yellow",
+        ),
     ],
 )
-def testRender_withAnIssue_closesWithItsSeverity(
-    mocker: plugin.MockerFixture, status: check.Status, closing: str, style: str
+def testRender_withIssues_closesWithTheExactCounts(
+    mocker: plugin.MockerFixture,
+    statuses: list[check.Status],
+    closing: str,
+    style: str,
 ) -> None:
     console = mocker.patch("ostorlab.cli.doctor.doctor.console")
-    results = [check.CheckResult(name="Disk", status=status, summary="50 GB free")]
+    results = [
+        check.CheckResult(name=f"Check {index}", status=status, summary="summary")
+        for index, status in enumerate(statuses)
+    ]
 
     doctor_cli.render(results)
 
