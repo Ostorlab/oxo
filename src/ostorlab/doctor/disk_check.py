@@ -2,6 +2,7 @@
 
 import contextlib
 import shutil
+from typing import Any
 
 import docker
 from docker import errors
@@ -25,16 +26,14 @@ def _fix(root_dir: str, free_gib: int, needed_gib: int) -> str:
     )
 
 
-def _docker_root_dir() -> str | None:
-    """The directory where Docker stores its images, None when Docker does not answer."""
+def _docker_info() -> dict[str, Any] | None:
+    """The Docker engine information, None when Docker does not answer."""
     try:
         with contextlib.closing(docker.from_env()) as client:
-            root_dir: str | None = client.info().get("DockerRootDir")
+            info: dict[str, Any] = client.info()
     except errors.DockerException:
         return None
-    if root_dir is None or len(root_dir) == 0:
-        return None
-    return root_dir
+    return info
 
 
 def check_disk(context: check.Context) -> check.CheckResult | None:
@@ -42,9 +41,21 @@ def check_disk(context: check.Context) -> check.CheckResult | None:
 
     Left out when Docker does not answer: the Docker check already reports it.
     """
-    root_dir = _docker_root_dir()
-    if root_dir is None:
+    info = _docker_info()
+    if info is None:
         return None
+    root_dir = info.get("DockerRootDir")
+    if isinstance(root_dir, str) is False or len(str(root_dir)) == 0:
+        # Docker answers but does not say where it stores its images: say so rather than leave the check out.
+        return check.CheckResult(
+            name=NAME,
+            status=check.Status.WARNING,
+            summary="Docker does not say where it stores its images",
+            fix=f"Check that the Docker data disk has at least {RECOMMENDED_FREE_GIB} GB free: "
+            "docker info shows the Docker Root Dir, then df -h on it, or the disk image size in Docker "
+            "Desktop settings.",
+        )
+    root_dir = str(root_dir)
     try:
         usage = shutil.disk_usage(root_dir)
     except OSError:
