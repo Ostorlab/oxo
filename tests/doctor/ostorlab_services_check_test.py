@@ -59,3 +59,23 @@ def testEndpoints_withCustomUrls_usesThem() -> None:
 
     assert urls["Ostorlab API"] == "https://api.internal.example/graphql"
     assert urls["Ostorlab scanner API"] == "https://scanner.internal.example/graphql"
+
+
+def testCheckOstorlabServices_whenTwoBlockedEndpointsShareAHost_namesItOnceInTheFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.ostorlab_services_check.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(
+            url=url, reachable="127.0.0.1" not in url, error="the connection is refused"
+        ),
+    )
+    context = check.Context(
+        api_url="https://127.0.0.1:8443/apis/graphql",
+        scanner_url="https://127.0.0.1:8443/scanner/graphql",
+    )
+
+    result = ostorlab_services_check.check_ostorlab_services(context)
+
+    assert result.fix is not None
+    assert "Allow outbound HTTPS to 127.0.0.1:8443. " in result.fix
