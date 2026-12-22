@@ -7,6 +7,7 @@ from click import testing as click_testing
 from pytest_mock import plugin
 
 from ostorlab.cli import rootcli
+from ostorlab.cli.doctor import doctor as doctor_cli
 from ostorlab.doctor import check
 from ostorlab.scanner import saved_credentials
 
@@ -66,7 +67,7 @@ def testDoctor_whenACheckFails_printsTheFixAndExitsZero(
     assert result.exit_code == 0
     assert "[✗] Docker: Docker is not running" in result.output
     assert "→ Install Docker and start it." in result.output
-    assert "Doctor found issues in 2 categories." in result.output
+    assert "✗ Doctor found problems in 2 categories." in result.output
 
 
 def testDoctor_withJsonFlag_printsTheResultsAsJson(
@@ -277,3 +278,23 @@ def testDoctor_withJson_writesTheMarksAsTheyAre(mocker: plugin.MockerFixture) ->
 
     assert "✓ Ostorlab API" in result.output
     assert "\\u2713" not in result.output
+
+
+@pytest.mark.parametrize(
+    "status,closing,style",
+    [
+        (check.Status.ERROR, "✗ Doctor found problems in 1 category.", "bold red"),
+        (check.Status.WARNING, "! Doctor found issues in 1 category.", "bold yellow"),
+    ],
+)
+def testRender_withAnIssue_closesWithItsSeverity(
+    mocker: plugin.MockerFixture, status: check.Status, closing: str, style: str
+) -> None:
+    console = mocker.patch("ostorlab.cli.doctor.doctor.console")
+    results = [check.CheckResult(name="Disk", status=status, summary="50 GB free")]
+
+    doctor_cli.render(results)
+
+    last_line = console.print.call_args_list[-1].args[0]
+    assert last_line.plain == closing
+    assert last_line.style == style

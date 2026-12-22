@@ -45,13 +45,16 @@ def render(results: Sequence[check.CheckResult]) -> None:
     elif len(issues) == 0:
         console.print(rich_text.Text("• No issues found!", style="bold green"))
     else:
-        console.print(
-            rich_text.Text(
-                f"! Doctor found issues in {len(issues)} "
-                f"{'category' if len(issues) == 1 else 'categories'}.",
-                style="bold yellow",
+        categories = f"{len(issues)} {'category' if len(issues) == 1 else 'categories'}"
+        if any(result.status == check.Status.ERROR for result in issues) is True:
+            closing = rich_text.Text(
+                f"✗ Doctor found problems in {categories}.", style="bold red"
             )
-        )
+        else:
+            closing = rich_text.Text(
+                f"! Doctor found issues in {categories}.", style="bold yellow"
+            )
+        console.print(closing)
 
 
 @scanner_cli.scanner.command(name="doctor")
