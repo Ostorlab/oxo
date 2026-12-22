@@ -433,3 +433,18 @@ def testIsRecent_withAnOffset_comparesInUtc() -> None:
     result = docker_check._is_recent("2026-01-01T12:30:00.123456789+02:00", now)
 
     assert result is False
+
+
+def testCheckDocker_whenARunningServiceNamesTheNetwork_doesNotReportIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_requirements(mocker)
+    agent = _service(
+        mocker, "agent_nuclei", "other", "running", network="ostorlab_local_network_471"
+    )
+    agent.attrs["Spec"]["Labels"] = {}
+    _mock_swarm(mocker, [agent], [_network(mocker, "ostorlab_local_network_471")])
+
+    result = docker_check.check_docker(check.Context())
+
+    assert result.status == check.Status.OK
