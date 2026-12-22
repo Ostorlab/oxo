@@ -2,10 +2,12 @@
 
 import datetime
 import os
+import signal
 import subprocess
 import sys
 import time
 
+import psutil
 import pytest
 from pytest_mock import plugin
 
@@ -15,6 +17,13 @@ pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
     reason="The command runner uses a POSIX shell and process groups",
 )
+
+
+def _is_dead_or_zombie(pid: int) -> bool:
+    try:
+        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
 
 
 def testRunCommand_whenCommandSucceeds_returnsOutputAndZeroExitCode() -> None:
@@ -72,7 +81,9 @@ def testRunCommand_whenOutputExceedsCap_neverStoresMoreThanTheCap() -> None:
     assert result["exit_code"] == 4
 
 
-def testRunCommand_whenBackgroundChildKeepsOutputOpen_returnsAtTheTimeout() -> None:
+def testRunCommand_whenBackgroundChildKeepsOutputOpen_returnsOnceTheShellExits() -> (
+    None
+):
     result = command_task.run_command(
         command="sleep 30 & echo started",
         timeout=datetime.timedelta(seconds=1),
@@ -80,36 +91,53 @@ def testRunCommand_whenBackgroundChildKeepsOutputOpen_returnsAtTheTimeout() -> N
 
     assert result["stdout"] == "started\n"
     assert result["exit_code"] == 0
-    assert result["duration_seconds"] < 10
+    assert result["timed_out"] is False
+    assert result["duration_seconds"] < 3
 
 
-def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsAtTheTimeout() -> (
+def testRunCommand_whenChildEscapesTheProcessGroupWithOutputOpen_returnsOnceTheShellExits() -> (
     None
 ):
     escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)'"
+    escaped_pid: int | None = None
 
-    result = command_task.run_command(
-        command=f"{escape} & echo started",
-        timeout=datetime.timedelta(seconds=1),
-    )
+    try:
+        result = command_task.run_command(
+            command=f"{escape} & echo $!; sleep 0.5; echo started",
+            timeout=datetime.timedelta(seconds=1),
+        )
+        escaped_pid_line, started = result["stdout"].splitlines()
+        escaped_pid = int(escaped_pid_line)
 
-    assert result["stdout"] == "started\n"
-    assert result["duration_seconds"] < 10
+        assert started == "started"
+        assert result["exit_code"] == 0
+        assert result["timed_out"] is False
+        assert result["duration_seconds"] < 3
+    finally:
+        if escaped_pid is not None:
+            os.kill(escaped_pid, signal.SIGKILL)
 
 
 def testRunCommand_whenShellExitsAndEscapedChildKeepsOutputOpen_returnsWithoutWaitingForTheTimeout() -> (
     None
 ):
     escape = f"{sys.executable} -c 'import os, time; os.setsid(); time.sleep(20)'"
+    escaped_pid: int | None = None
 
-    result = command_task.run_command(
-        command=f"{escape} & sleep 1; echo started",
-        timeout=datetime.timedelta(seconds=15),
-    )
+    try:
+        result = command_task.run_command(
+            command=f"{escape} & echo $!; sleep 1; echo started",
+            timeout=datetime.timedelta(seconds=15),
+        )
+        escaped_pid_line, started = result["stdout"].splitlines()
+        escaped_pid = int(escaped_pid_line)
 
-    assert result["stdout"] == "started\n"
-    assert result["exit_code"] == 0
-    assert result["duration_seconds"] < 6
+        assert started == "started"
+        assert result["exit_code"] == 0
+        assert result["duration_seconds"] < 6
+    finally:
+        if escaped_pid is not None:
+            os.kill(escaped_pid, signal.SIGKILL)
 
 
 def testRunCommand_whenWaitRaises_killsTheCommandBeforeRaising(
@@ -143,10 +171,11 @@ def testRunCommand_whenBackgroundChildClosesItsOutput_killsItWhenTheShellExits()
     result = command_task.run_command(command="sleep 300 >/dev/null 2>&1 & echo $!")
 
     child_pid = int(result["stdout"])
-    with pytest.raises(ProcessLookupError):
-        for _ in range(50):
-            os.kill(child_pid, 0)
-            time.sleep(0.1)
+    for _ in range(50):
+        if _is_dead_or_zombie(child_pid) is True:
+            break
+        time.sleep(0.1)
+    assert _is_dead_or_zombie(child_pid) is True
 
 
 def testRunCommand_whenOnlyStderrExceedsCap_truncatesStderrAndKeepsStdout() -> None:
