@@ -44,6 +44,7 @@ def _mock_probes(
     mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
     mocker.patch(f"{_MODULE}._overlaps", return_value=[])
     mocker.patch(f"{_MODULE}._in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
 
 
 def testCheckContainerNetwork_whenAllReachable_returnsOk(
@@ -267,6 +268,7 @@ def testCheckContainerNetwork_whenRunInTheOxoImage_skipsTheOverlaps(
     result = container_network_check.check_container_network(check.Context())
 
     assert result.status == check.Status.OK
+    assert result.summary.endswith(", Docker network overlaps not checked")
     overlaps.assert_not_called()
     assert (
         "Overlaps with the machine's networks not checked: the doctor runs in a container and sees only "
@@ -299,3 +301,44 @@ def testCheckContainerNetwork_whenTheMachineGetsThroughOnlyByIgnoringTheCertific
     )
     assert result.fix is not None
     assert "blocks container traffic to intranet.example.com:443" in result.fix
+
+
+def testCheckContainerNetwork_whenNotOnLinux_saysTheOverlapsAreNotChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+    mocker.patch(f"{_MODULE}.sys.platform", "darwin")
+    overlaps = mocker.patch(f"{_MODULE}._overlaps")
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.summary == (
+        "4 addresses reachable from containers, Docker network overlaps not checked"
+    )
+    assert (
+        "Overlaps with the machine's networks not checked: Linux only."
+        in result.details
+    )
+    overlaps.assert_not_called()
+
+
+def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    probe = mocker.patch(
+        f"{_MODULE}.network.probe_from_container",
+        side_effect=lambda urls: {
+            url: network.ProbeResult(url=url, reachable=True) for url in urls
+        },
+    )
+    mocker.patch(f"{_MODULE}._overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+    endpoint = "https://api.ostorlab.co/apis/graphql"
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(endpoint,))
+    )
+
+    assert probe.call_args.args[0].count(endpoint) == 1
+    assert result.summary == "4 addresses reachable from containers"
