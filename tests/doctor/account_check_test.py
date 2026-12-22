@@ -163,6 +163,7 @@ def testCheckAccount_withoutApiKeyButLoggedIn_usesTheToken(
         api_runner.ResponseError("Response errors: boom"),
         httpx.ConnectError("refused"),
         json.JSONDecodeError("Expecting value", "<html>", 0),
+        httpx.InvalidURL("Invalid port: 'notaport'"),
     ],
 )
 def testCheckAccount_whenTheConfigCannotBeRead_returnsError(
@@ -314,3 +315,24 @@ def testCheckAccount_always_usesAShortApiTimeout(mocker: plugin.MockerFixture) -
     account_check.check_account(CONTEXT)
 
     assert runner.call_args.kwargs["timeout"] == account_check.API_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        [],
+        {"message": "blocked"},
+        {"data": {"scanners": {"scanners": "blocked"}}},
+        {"data": {"scanners": {"scanners": ["blocked"]}}},
+    ],
+)
+def testCheckAccount_whenTheAnswerIsNotAGraphqlAnswer_returnsUnreadable(
+    mocker: plugin.MockerFixture, response: Any
+) -> None:
+    _mock_response(mocker, response)
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.summary == "could not read the scanner configuration"
+    assert result.details == ["the answer is not a GraphQL answer"]
