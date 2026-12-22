@@ -176,9 +176,6 @@ def testDoctor_whenAnotherScannerIdIsGiven_doesNotUseTheSavedKey(
             scanner_id="scanner-1", api_key="saved-key"
         ),
     )
-    mocker.patch(
-        "ostorlab.cli.doctor.doctor.config_manager.ConfigurationManager"
-    ).return_value.api_key = None
     run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
     runner = click_testing.CliRunner()
 
