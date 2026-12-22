@@ -1,6 +1,7 @@
 """Unit tests for the command task runner."""
 
 import datetime
+import errno
 import os
 import signal
 import subprocess
@@ -57,6 +58,24 @@ def testRunCommand_whenCommandExceedsTimeout_killsItAndReportsTimeout() -> None:
     assert result["stdout"] == "started\n"
     assert result["duration_seconds"] < 10
     assert command_task.is_successful(result) is False
+
+
+def testRunCommand_whenTheCommandCannotBeKilled_reportsTheTimeoutWithoutWaitingForItsEnd(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        os, "killpg", side_effect=PermissionError(errno.EPERM, "Not permitted")
+    )
+
+    result = command_task.run_command(
+        command="echo started; exec sleep 8",
+        timeout=datetime.timedelta(seconds=1),
+    )
+
+    assert result["timed_out"] is True
+    assert result["exit_code"] is None
+    assert result["stdout"] == "started\n"
+    assert result["duration_seconds"] < 6
 
 
 def testRunCommand_whenOutputExceedsCap_truncatesOutput() -> None:
