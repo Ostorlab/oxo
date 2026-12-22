@@ -50,7 +50,10 @@ def testCheckDisk_whenBelowMinimum_returnsErrorWithFix(
     result = disk_check.check_disk(check.Context())
 
     assert result.status == check.Status.ERROR
-    assert result.fix is not None and "docker system prune" in result.fix
+    assert (
+        result.fix == "Free 12 GB on the disk holding /var/lib/docker, or grow it. "
+        "A scanner should have 250 GB for Docker images."
+    )
 
 
 def testCheckDisk_whenBelowRecommended_returnsWarning(
