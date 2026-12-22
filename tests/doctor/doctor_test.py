@@ -13,6 +13,7 @@ from ostorlab.doctor import docker_check
 from ostorlab.doctor import doctor
 from ostorlab.doctor import host_size_check
 from ostorlab.doctor import ostorlab_services_check
+from ostorlab.doctor import scanner_check
 
 
 def _ok(context: check.Context | None = None) -> check.CheckResult:
@@ -115,3 +116,9 @@ def testDefaultChecks_always_includesTheAccountCheck() -> None:
     checks = doctor.DEFAULT_CHECKS
 
     assert account_check.check_account in checks
+
+
+def testDefaultChecks_always_includesTheScannerCheck() -> None:
+    checks = doctor.DEFAULT_CHECKS
+
+    assert scanner_check.check_scanner in checks
