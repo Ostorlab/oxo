@@ -133,10 +133,11 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details.append(f"✗ Target {target}: not a URL")
         else:
             target_urls.append(target_url)
-    urls = {
-        **ostorlab_services_check.endpoints(context),
-        **{f"Target {url}": url for url in target_urls},
-    }
+    urls = dict(ostorlab_services_check.endpoints(context))
+    for url in target_urls:
+        # A target that is also an Ostorlab endpoint is probed and reported once.
+        if url not in urls.values():
+            urls[f"Target {url}"] = url
     try:
         from_container = network.probe_from_container(list(urls.values()))
     except network.ContainerProbeError as e:
@@ -179,11 +180,17 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"nor from a container ({container_error})"
             )
 
+    overlaps_skipped = None
     if _in_container() is True:
+        overlaps_skipped = (
+            "the doctor runs in a container and sees only the container's routes"
+        )
+    elif sys.platform != "linux":
+        overlaps_skipped = "Linux only"
+    if overlaps_skipped is not None:
         overlaps = []
         details.append(
-            "Overlaps with the machine's networks not checked: the doctor runs in a container and sees only "
-            "the container's routes."
+            f"Overlaps with the machine's networks not checked: {overlaps_skipped}."
         )
     else:
         overlaps = _overlaps()
@@ -236,6 +243,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     if reachable < len(urls):
         # The others are not reachable at all: the Ostorlab services check reports them.
         summary = f"{reachable} of {len(urls)} addresses reachable from containers"
+    if overlaps_skipped is not None:
+        # The details of an OK result are not shown: say it in the summary.
+        summary += ", Docker network overlaps not checked"
     return check.CheckResult(
         name=NAME,
         status=check.Status.OK,
