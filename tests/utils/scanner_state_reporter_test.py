@@ -2,6 +2,7 @@
 
 import json
 
+import httpx
 import pytest
 import pytest_mock
 
@@ -192,7 +193,10 @@ def testReportScanProblem_whenPlatformAccepts_sendsTheProblemAndReturnsTrue(
 
 @pytest.mark.parametrize(
     "error",
-    [api_runner.ResponseError("Response errors: Scan not found."), OSError("down")],
+    [
+        api_runner.ResponseError("Response errors: Scan not found."),
+        httpx.ConnectError("down"),
+    ],
 )
 def testReportScanProblem_whenTheCallFails_returnsFalseWithoutRaising(
     mocker: pytest_mock.MockerFixture, error: Exception

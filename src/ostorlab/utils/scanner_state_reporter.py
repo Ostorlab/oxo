@@ -2,6 +2,8 @@
 
 import logging
 from typing import Any
+
+import httpx
 from typing import Optional
 
 from ostorlab.apis import add_scanner_state
@@ -121,7 +123,7 @@ class ScannerStateReporter:
                 "The platform refused the problem of scan %s: %s", scan_id, e
             )
             return False
-        except Exception as e:
+        except (api_runner.Error, httpx.HTTPError, ValueError) as e:
             logger.warning(
                 "Could not show the problem on scan %s: %s", scan_id, type(e).__name__
             )
