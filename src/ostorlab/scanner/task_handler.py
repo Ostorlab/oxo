@@ -75,7 +75,7 @@ class TaskHandler:
     def __init__(
         self,
         runner: scanner_runner.ScannerAPIRunner,
-        platform_endpoints: dict[str, str],
+        platform_endpoints: Mapping[str, str],
         retry_wait: tenacity.wait.WaitBaseT = COMPLETE_RETRY_WAIT,
     ) -> None:
         self._runner = runner
@@ -85,6 +85,7 @@ class TaskHandler:
         self._stopped = threading.Event()
         # Held from before a task is claimed until it is completed.
         self._task_lock = threading.Lock()
+        self._is_paused = False
 
     @contextlib.contextmanager
     def pause(self) -> Iterator[bool]:
@@ -92,12 +93,15 @@ class TaskHandler:
 
         Yields False, without waiting, when a task is already running.
         """
-        paused = self._task_lock.acquire(blocking=False)
+        if self._task_lock.acquire(blocking=False) is False:
+            yield False
+            return
+        self._is_paused = True
         try:
-            yield paused
+            yield True
         finally:
-            if paused is True:
-                self._task_lock.release()
+            self._is_paused = False
+            self._task_lock.release()
 
     def start(self) -> None:
         """Poll the tasks from now on, in a worker thread. Does nothing while that worker is alive."""
@@ -111,7 +115,8 @@ class TaskHandler:
     def stop(self) -> None:
         """Stop polling and end the running task: a command would outlive the scanner without its time limit."""
         self._stopped.set()
-        if self._worker is not None:
+        # Inside a pause no task runs, and the worker may be waiting for the end of the pause.
+        if self._worker is not None and self._is_paused is False:
             self._worker.join(timeout=STOP_TIMEOUT.total_seconds())
 
     def _poll(self) -> None:
@@ -228,8 +233,10 @@ class TaskHandler:
                 targets=targets,
                 stopped=self._stopped,
             )
-            return (
-                reachability_task.is_successful(reachability_result),
-                reachability_result,
+            # Checks are missing from the result of a stopped scanner, which must not read as a success.
+            succeeded = (
+                self._stopped.is_set() is False
+                and reachability_task.is_successful(reachability_result)
             )
+            return succeeded, reachability_result
         raise UnknownTaskKindError(f"Unknown scanner task kind {kind!r}.")

@@ -427,7 +427,7 @@ def testStop_whileACommandRuns_killsItAndReportsIt(
     assert "The scanner stopped" in completion["result"]["error"]
 
 
-def testStop_whileAReachabilityTaskRuns_reportsWhatIsNotChecked(
+def testStop_whileAReachabilityTaskRuns_failsItWithWhatIsChecked(
     mocker: plugin.MockerFixture,
 ) -> None:
     checking = threading.Event()
@@ -439,8 +439,15 @@ def testStop_whileAReachabilityTaskRuns_reportsWhatIsNotChecked(
         return {"target": target, "checks": []}
 
     mocker.patch.object(reachability_task, "check_target", side_effect=_check_target)
+    mocker.patch.object(
+        reachability_task,
+        "check_endpoint",
+        return_value={"name": "api", "checks": [{"check": "dns", "ok": True}]},
+    )
     runner = _runner(mocker, tasks=[_reachability_task("27", ["10.0.0.5"])])
-    handler = task_handler.TaskHandler(runner=runner, platform_endpoints={})
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints={"api": "https://api.example.com"}
+    )
 
     handler.start()
     checking.wait(timeout=5)
@@ -450,6 +457,7 @@ def testStop_whileAReachabilityTaskRuns_reportsWhatIsNotChecked(
 
     [completion] = completions
     assert completion["succeeded"] is False
+    assert completion["result"]["platform"][0]["checks"][0]["ok"] is True
     [target] = completion["result"]["targets"]
     assert target["checks"][0]["error"] == "Not checked: the scanner stopped."
 
@@ -857,6 +865,33 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
     assert claimed_during_pause is False
     assert claimed.is_set() is True
     assert completed_after_pause is True
+
+
+def testStop_insideAPause_doesNotWaitForTheWorkerNorRunItsTask(
+    mocker: plugin.MockerFixture,
+) -> None:
+    fetched = threading.Event()
+
+    def _execute(request: Any) -> dict[str, Any]:
+        if isinstance(request, scanner_tasks.ScannerTasksAPIRequest):
+            fetched.set()
+            return {"data": {"scannerTasks": [_reachability_task("28", [])]}}
+        return {"data": {}}
+
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = _execute
+    handler = task_handler.TaskHandler(runner=runner, platform_endpoints={})
+
+    with handler.pause():
+        handler.start()
+        fetched.wait(timeout=5)
+        started = time.monotonic()
+        handler.stop()
+        duration = time.monotonic() - started
+    handler.stop()
+
+    assert duration < 1
+    runner.execute.assert_called_once()
 
 
 @pytest.mark.parametrize("payload", [{}, {"command": ["ls", "-la"]}, {"command": " "}])
