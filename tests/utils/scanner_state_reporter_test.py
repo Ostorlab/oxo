@@ -185,3 +185,28 @@ def testReport_whenTheRetryAlsoFails_keepsTheDoctorResults(
         reporter.report()
 
     assert reporter.doctor_results == _DOCTOR_RESULTS
+
+
+def testReport_afterTheRefusal_doesNotSendTheScanCheckResultsEither(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    runner_mock = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner"
+    )
+    runner_mock.return_value.execute.side_effect = [
+        api_runner.ResponseError("Response errors: Unknown field 'doctorResults'"),
+        {"data": {}},
+        {"data": {}},
+    ]
+    reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="scanner-1", hostname="host", ip="10.0.0.1"
+    )
+    reporter.doctor_results = _DOCTOR_RESULTS
+    reporter.report()
+    reporter.scan_check_results = _DOCTOR_RESULTS
+
+    reporter.report()
+
+    assert runner_mock.return_value.execute.call_count == 3
+    last = runner_mock.return_value.execute.call_args_list[2].args[0]
+    assert "doctorResults" not in json.loads(last.data["variables"])["scannerState"]
