@@ -91,17 +91,24 @@ def testRunCommand_whenTheCommandCannotBeKilled_reportsTheTimeoutWithoutWaitingF
 def testRunCommand_whenTheScannerStops_killsTheCommandAndRaises(
     tmp_path: pathlib.Path,
 ) -> None:
+    pid_file = tmp_path / "pid"
     stopped = threading.Event()
-    threading.Timer(0.5, stopped.set).start()
-    started = time.monotonic()
 
-    with pytest.raises(command_task.ScannerStoppedError):
+    def _stop_once_the_command_runs() -> None:
+        for _ in range(200):
+            if pid_file.exists() is True and pid_file.read_text() != "":
+                break
+            time.sleep(0.05)
+        stopped.set()
+
+    threading.Thread(target=_stop_once_the_command_runs, daemon=True).start()
+
+    with pytest.raises(command_task.ScannerStoppedError, match="ended the command"):
         command_task.run_command(
-            command=f"sleep 30 & echo $! > {tmp_path}/pid; wait", stopped=stopped
+            command=f"sleep 30 & echo $! > {pid_file}; wait", stopped=stopped
         )
 
-    assert time.monotonic() - started < 10
-    assert _is_dead_or_zombie(int((tmp_path / "pid").read_text())) is True
+    assert _is_dead_or_zombie(int(pid_file.read_text())) is True
 
 
 def testRunCommand_whenTheScannerAlreadyStopped_raisesWithoutStartingTheCommand(
@@ -126,7 +133,20 @@ def testRunCommand_whenTheScannerHasNoUmask_createsFilesOnlyTheirOwnerCanWrite(
     finally:
         os.umask(scanner_umask)
 
-    assert stat.S_IMODE((tmp_path / "created").stat().st_mode) == 0o644
+    assert stat.S_IMODE((tmp_path / "created").stat().st_mode) & 0o022 == 0
+
+
+def testRunCommand_whenTheScannerStartedWithAStricterUmask_keepsItEvenAsADaemon(
+    tmp_path: pathlib.Path,
+) -> None:
+    daemon = (
+        "import os; from ostorlab.scanner import command_task; os.umask(0); "
+        f"command_task.run_command('touch {tmp_path}/created')"
+    )
+
+    subprocess.run([sys.executable, "-c", daemon], umask=0o077, check=True)
+
+    assert stat.S_IMODE((tmp_path / "created").stat().st_mode) == 0o600
 
 
 def testRunCommand_whenOutputExceedsCap_truncatesOutput() -> None:

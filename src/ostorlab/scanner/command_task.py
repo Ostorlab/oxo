@@ -21,8 +21,17 @@ READERS_GRACE = datetime.timedelta(seconds=1)
 READERS_POLL = datetime.timedelta(milliseconds=100)
 REAP_TIMEOUT = datetime.timedelta(seconds=1)
 STOP_POLL = datetime.timedelta(milliseconds=500)
-# The scanner runs with no umask as a daemon, which would let every user of the host change the files a command creates.
-UMASK = 0o022
+
+
+def _read_umask() -> int:
+    umask = os.umask(0o077)
+    os.umask(umask)
+    return umask
+
+
+# Other users of the host must not change the files a command creates, and the scanner may have been started with a
+# stricter umask. Read on import, because the scanner has none once it runs as a daemon.
+UMASK = 0o022 | _read_umask()
 
 
 class ScannerStoppedError(exceptions.OstorlabError):
