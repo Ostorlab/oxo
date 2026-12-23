@@ -493,7 +493,7 @@ def testCheckOstorlabServices_whenTwoAllowlistedHostsRefuseTheIp_saysTheReasonOn
     )
 
 
-def testContainerEndpoints_withThePlatformList_returnsTheHttpHostsAndTheConfiguredEndpoints(
+def testContainerEndpoints_withThePlatformList_returnsEveryHostAndTheConfiguredEndpoints(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_platform(mocker, _PLATFORM_HOSTS)
@@ -504,7 +504,7 @@ def testContainerEndpoints_withThePlatformList_returnsTheHttpHostsAndTheConfigur
     assert urls["OSV vulnerability data (third party)"] == "https://api.osv.dev:443/"
     assert "Ostorlab scanner API" in urls
     assert "Docker Hub downloads" in urls
-    assert all(url.startswith("tcp://") is False for url in urls.values())
+    assert urls["Stop scan bus"] == "tcp://bus.example.com:30222"
 
 
 def testContainerEndpoints_whenTwoHostsShareAPurpose_keepsBoth(

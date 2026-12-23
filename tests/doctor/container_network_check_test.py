@@ -438,9 +438,6 @@ def testCheckContainerNetwork_withAnFtpTarget_saysOnlyHttpTargetsAreChecked(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_probes(mocker)
-    mocker.patch(f"{_MODULE}._find_overlaps", return_value=[])
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
-    mocker.patch(f"{_MODULE}.sys.platform", "linux")
 
     result = container_network_check.check_container_network(
         check.Context(targets=("ftp://files.example.com",))
@@ -448,7 +445,7 @@ def testCheckContainerNetwork_withAnFtpTarget_saysOnlyHttpTargetsAreChecked(
 
     assert result.status == check.Status.OK
     assert result.summary == (
-        "5 addresses reachable from containers, ftp://files.example.com not checked "
+        "2 addresses reachable from containers, ftp://files.example.com not checked "
         "(only http and https targets are)"
     )
     assert result.details[0] == (
@@ -773,3 +770,39 @@ def testCheckContainerNetwork_whenTestContainerCannotRunAndANetworkOverlaps_stil
         in result.details
     )
     assert "default-address-pools" in (result.fix or "")
+
+
+def testCheckContainerNetwork_withAPlatformTcpHostBlockedForContainers_reportsIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.container_endpoints",
+        return_value={
+            "Ostorlab API": "https://api.ostorlab.co:443/",
+            "Stop scan bus": "tcp://bus.example.com:30222",
+            "Docker Hub registry": "https://registry-1.docker.io/v2/",
+        },
+    )
+    probe = _mock_probes(mocker, container_blocked={"tcp://bus.example.com:30222"})
+    tcp_probe = mocker.patch(
+        f"{_MODULE}.network.probe_tcp",
+        return_value=network.ProbeResult(
+            url="tcp://bus.example.com:30222", reachable=True
+        ),
+    )
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert probe.call_args_list[0].args[0] == [
+        "https://api.ostorlab.co:443/",
+        "tcp://bus.example.com:30222",
+    ]
+    tcp_probe.assert_called_with("bus.example.com", 30222)
+    assert result.status == check.Status.ERROR
+    assert any(
+        detail.startswith(
+            "✗ Stop scan bus: reachable from this machine, not from a container"
+        )
+        for detail in result.details
+    )
+    assert "bus.example.com:30222" in (result.fix or "")
