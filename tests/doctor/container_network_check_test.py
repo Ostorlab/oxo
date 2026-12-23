@@ -58,7 +58,7 @@ def _mock_probes(
         f"{_MODULE}.network.probe_from_container", side_effect=from_container
     )
     mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
-    mocker.patch(f"{_MODULE}._find_overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
     mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     return container_probe
@@ -133,7 +133,10 @@ def testCheckContainerNetwork_whenOnlyADockerNetworkOverlaps_returnsWarning(
     _mock_probes(mocker)
     mocker.patch(
         f"{_MODULE}._find_overlaps",
-        return_value=["Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24"],
+        return_value=(
+            ["Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24"],
+            [],
+        ),
     )
 
     result = container_network_check.check_container_network(check.Context())
@@ -169,21 +172,26 @@ def testOverlaps_whenDockerSubnetsCoverCompanyRoutes_reportsEachOne(
     )
     mocker.patch(
         f"{_MODULE}._list_docker_subnets",
-        return_value={
-            "bridge": [ipaddress.IPv4Network("172.17.0.0/16")],
-            "ostorlab": [
-                ipaddress.IPv4Network("172.18.0.0/16"),
-                ipaddress.IPv4Network("172.19.0.0/16"),
-            ],
-        },
+        side_effect=lambda swarm: (
+            {}
+            if swarm is True
+            else {
+                "bridge": [ipaddress.IPv4Network("172.17.0.0/16")],
+                "ostorlab": [
+                    ipaddress.IPv4Network("172.18.0.0/16"),
+                    ipaddress.IPv4Network("172.19.0.0/16"),
+                ],
+            }
+        ),
     )
 
-    overlaps = container_network_check._find_overlaps()
+    local_overlaps, swarm_overlaps = container_network_check._find_overlaps()
 
-    assert overlaps == [
+    assert local_overlaps == [
         "Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24",
         "Docker network ostorlab (172.19.0.0/16) overlaps 172.19.8.0/24",
     ]
+    assert swarm_overlaps == []
 
 
 def testHostRoutes_skipsDefaultRouteAndDockerInterfaces(
@@ -348,7 +356,7 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
             url: network.ProbeResult(url=url, reachable=True) for url in urls
         },
     )
-    mocker.patch(f"{_MODULE}._find_overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
     mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     endpoint = "https://api.ostorlab.co/apis/graphql"
@@ -471,3 +479,73 @@ def testCheckContainerNetwork_whenNoScanNetworkCanBeCreated_saysItTestedTheDefau
         "Tested from Docker's default network, not a scan network: Docker could not create one (is Swarm active?)."
         in result.details
     )
+
+
+def testFindOverlaps_whenTheScanNetworkSubnetCoversACompanyRoute_reportsItAsSwarm(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}._read_host_routes",
+        return_value=[ipaddress.IPv4Network("10.0.1.0/24")],
+    )
+    mocker.patch(
+        f"{_MODULE}._list_docker_subnets",
+        side_effect=lambda swarm: (
+            {
+                SCAN_NETWORK: [ipaddress.IPv4Network("10.0.1.0/24")],
+                "ingress": [ipaddress.IPv4Network("10.0.0.0/24")],
+            }
+            if swarm is True
+            else {}
+        ),
+    )
+
+    local_overlaps, swarm_overlaps = container_network_check._find_overlaps(
+        SCAN_NETWORK
+    )
+
+    assert local_overlaps == []
+    assert swarm_overlaps == [
+        "A new scan network gets 10.0.1.0/24, which overlaps 10.0.1.0/24"
+    ]
+
+
+def testListDockerSubnets_withSwarmAndLocalNetworks_keepsOnlyTheAskedScope(
+    mocker: plugin.MockerFixture,
+) -> None:
+    bridge = mock.MagicMock()
+    bridge.name = "bridge"
+    bridge.attrs = {"Scope": "local", "IPAM": {"Config": [{"Subnet": "172.17.0.0/16"}]}}
+    ingress = mock.MagicMock()
+    ingress.name = "ingress"
+    ingress.attrs = {"Scope": "swarm", "IPAM": {"Config": [{"Subnet": "10.0.0.0/24"}]}}
+    client = mocker.patch(f"{_MODULE}.docker.from_env").return_value
+    client.networks.list.return_value = [bridge, ingress]
+
+    swarm_subnets = container_network_check._list_docker_subnets(swarm=True)
+
+    assert swarm_subnets == {"ingress": [ipaddress.IPv4Network("10.0.0.0/24")]}
+    assert container_network_check._list_docker_subnets(swarm=False) == {
+        "bridge": [ipaddress.IPv4Network("172.17.0.0/16")]
+    }
+
+
+def testCheckContainerNetwork_whenAScanNetworkOverlaps_givesTheSwarmPoolFix(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+    overlaps = mocker.patch(
+        f"{_MODULE}._find_overlaps",
+        return_value=(
+            [],
+            ["A new scan network gets 10.0.1.0/24, which overlaps 10.0.1.0/24"],
+        ),
+    )
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None
+    assert "docker swarm init --default-addr-pool" in result.fix
+    assert "daemon.json" not in result.fix
+    overlaps.assert_called_once_with(SCAN_NETWORK)

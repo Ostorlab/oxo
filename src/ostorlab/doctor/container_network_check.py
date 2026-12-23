@@ -57,14 +57,20 @@ def _read_host_routes() -> list[ipaddress.IPv4Network]:
     return routes
 
 
-def _list_docker_subnets() -> dict[str, list[ipaddress.IPv4Network]]:
-    """IPv4 subnets of the Docker networks, by network name. A network can have several."""
+def _list_docker_subnets(swarm: bool) -> dict[str, list[ipaddress.IPv4Network]]:
+    """IPv4 subnets of the Docker networks, by network name. A network can have several.
+
+    swarm picks the Swarm networks, whose addresses come from the Swarm pool, or the local ones, whose addresses
+    come from default-address-pools.
+    """
     subnets: dict[str, list[ipaddress.IPv4Network]] = {}
     try:
         docker_networks = docker.from_env().networks.list()
     except errors.DockerException:
         return {}
     for docker_network in docker_networks:
+        if (docker_network.attrs.get("Scope") == "swarm") is not swarm:
+            continue
         for config in (docker_network.attrs.get("IPAM") or {}).get("Config") or []:
             subnet = config.get("Subnet")
             if subnet is None:
@@ -87,18 +93,38 @@ def _is_in_container() -> bool:
     )
 
 
-def _find_overlaps() -> list[str]:
-    """Docker networks that use the same addresses as a network the machine reaches."""
+def _find_overlaps(
+    scan_network: str | None = None,
+) -> tuple[list[str], list[str]]:
+    """Docker networks that use the same addresses as a network the machine reaches.
+
+    Returns the overlaps of the local networks (bridge) and of the Swarm networks apart. Run it while the doctor's
+    scan network exists: its subnet is the one the next scan gets from the Swarm pool.
+    """
     routes = _read_host_routes()
-    overlaps = []
-    for name, subnets in _list_docker_subnets().items():
+    local_overlaps = []
+    for name, subnets in _list_docker_subnets(swarm=False).items():
         for subnet in subnets:
             for route in routes:
                 if subnet.overlaps(route) is True:
-                    overlaps.append(
+                    local_overlaps.append(
                         f"Docker network {name} ({subnet}) overlaps {route}"
                     )
-    return overlaps
+    swarm_overlaps = []
+    for name, subnets in _list_docker_subnets(swarm=True).items():
+        for subnet in subnets:
+            for route in routes:
+                if subnet.overlaps(route) is False:
+                    continue
+                if name == scan_network:
+                    swarm_overlaps.append(
+                        f"A new scan network gets {subnet}, which overlaps {route}"
+                    )
+                else:
+                    swarm_overlaps.append(
+                        f"Swarm network {name} ({subnet}) overlaps {route}"
+                    )
+    return local_overlaps, swarm_overlaps
 
 
 def _parse_target_url(target: str) -> str | None:
@@ -139,6 +165,15 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         # A target that is also an Ostorlab endpoint is probed and reported once.
         if url not in urls.values():
             urls[f"Target {url}"] = url
+    overlaps_skipped = None
+    if _is_in_container() is True:
+        overlaps_skipped = (
+            "the doctor runs in a container and sees only the container's routes"
+        )
+    elif sys.platform != "linux":
+        overlaps_skipped = "Linux only"
+    local_overlaps: list[str] = []
+    swarm_overlaps: list[str] = []
     probe_error = ""
     with network.create_scan_network() as scan_network:
         on_default_network = scan_network is None
@@ -147,6 +182,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 "Tested from Docker's default network, not a scan network: Docker could not create one "
                 "(is Swarm active?)."
             )
+        if overlaps_skipped is None:
+            # While the scan network exists, to compare the subnet a scan gets from the Swarm pool.
+            local_overlaps, swarm_overlaps = _find_overlaps(scan_network)
         try:
             from_container = network.probe_from_container(
                 list(urls.values()), network=scan_network
@@ -202,21 +240,12 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"nor from a container ({container_error})"
             )
 
-    overlaps_skipped = None
-    if _is_in_container() is True:
-        overlaps_skipped = (
-            "the doctor runs in a container and sees only the container's routes"
-        )
-    elif sys.platform != "linux":
-        overlaps_skipped = "Linux only"
     if overlaps_skipped is not None:
-        overlaps = []
         details.append(
             f"Overlaps with the machine's networks not checked: {overlaps_skipped}."
         )
     else:
-        overlaps = _find_overlaps()
-        details.extend(overlaps)
+        details.extend(local_overlaps + swarm_overlaps)
 
     fixes = []
     if len(blocked_for_containers) > 0:
@@ -239,10 +268,16 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         fixes.append(
             f"Pass {', '.join(invalid_targets)} as a URL, e.g. --target https://host.example.com."
         )
-    if len(overlaps) > 0:
+    if len(local_overlaps) > 0:
         fixes.append(
             "Move Docker's address pool off your network (default-address-pools in /etc/docker/daemon.json), "
             "otherwise scans cannot reach the hosts in the overlapping range."
+        )
+    if len(swarm_overlaps) > 0:
+        fixes.append(
+            "Scan networks take their addresses from the Swarm pool, not from default-address-pools: create the "
+            "swarm again with a pool off your network (docker swarm leave --force, then docker swarm init "
+            "--default-addr-pool <range>), otherwise scans cannot reach the hosts in the overlapping range."
         )
 
     if len(blocked_for_containers) > 0:
