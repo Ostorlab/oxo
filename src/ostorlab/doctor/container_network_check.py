@@ -158,7 +158,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             urls[f"Target {url}"] = url
     probe_error = ""
     with network.scan_network() as scan_network:
-        if scan_network is None:
+        on_default_network = scan_network is None
+        if on_default_network is True:
             details.append(
                 "Tested from Docker's default network, not a scan network: Docker could not create one "
                 "(is Swarm active?)."
@@ -284,6 +285,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     if len(skipped_targets) > 0:
         # The details of an OK result are not shown: say it in the summary.
         summary += f", {', '.join(skipped_targets)} not checked (only http and https targets are)"
+    if on_default_network is True:
+        # The details of an OK result are not shown: say it in the summary.
+        summary += ", tested from Docker's default network, not a scan network"
     if overlaps_skipped is not None:
         # The details of an OK result are not shown: say it in the summary.
         summary += ", Docker network overlaps not checked"

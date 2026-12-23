@@ -522,6 +522,10 @@ def testCheckContainerNetwork_whenNoScanNetworkCanBeCreated_saysItTestedTheDefau
 
     assert result.status == check.Status.OK
     assert (
+        result.summary
+        == "5 addresses reachable from containers, tested from Docker's default network, not a scan network"
+    )
+    assert (
         "Tested from Docker's default network, not a scan network: Docker could not create one (is Swarm active?)."
         in result.details
     )
