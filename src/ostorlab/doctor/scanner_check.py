@@ -6,6 +6,7 @@ import psutil
 
 from ostorlab import auto_updater
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 NAME = "Scanner"
 _UPGRADE_FIX = 'Upgrade: pip install -U "ostorlab[scanner]", then restart the scanner.'
@@ -15,6 +16,10 @@ _IMAGE_UPGRADE_FIX = (
 _RUN_FIX = (
     "Start the scanner and keep it running as a service, so it comes back after a reboot: "
     "see the on-prem scanner documentation, section Keep the Scanner Running."
+)
+_IN_CONTAINER_FIX = (
+    "To check that the scanner runs, run the doctor on the machine, "
+    "or in the scanner's container: docker exec <container> oxo scanner doctor."
 )
 
 
@@ -26,7 +31,10 @@ def _get_installed_version() -> str:
 
 
 def _is_scanner_running(scanner_id: str) -> bool:
-    """Whether an `ostorlab scanner` process for this scanner runs on this machine, in a container or not."""
+    """Whether an `ostorlab scanner` process for this scanner is visible from here.
+
+    On the machine, this sees the scanner in a container or not. In a container, only the container's processes.
+    """
     if len(scanner_id) == 0:
         return False
     for process in psutil.process_iter(["cmdline"]):
@@ -83,10 +91,16 @@ def check_scanner(context: check.Context) -> check.CheckResult:
         else:
             fixes.append(_UPGRADE_FIX)
 
-    summary = f"oxo {version}"
+    # The oxo running the doctor: a scanner in another container, or not restarted since an upgrade, can run another.
+    summary = f"oxo {version} installed here"
     if context.scanner_id is not None:
         if _is_scanner_running(context.scanner_id) is True:
             summary += f", scanner {context.scanner_id} running"
+        elif network.is_in_container() is True:
+            # A container only sees its own processes: a scanner in another one, or on the machine, is invisible.
+            status = check.Status.WARNING
+            summary += f", scanner {context.scanner_id} not checked from this container"
+            fixes.append(_IN_CONTAINER_FIX)
         else:
             status = check.Status.WARNING
             summary += f", scanner {context.scanner_id} not running on this machine"
