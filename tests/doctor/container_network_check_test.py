@@ -340,7 +340,7 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
 ) -> None:
     probe = mocker.patch(
         f"{_MODULE}.network.probe_from_container",
-        side_effect=lambda urls: {
+        side_effect=lambda urls, **kwargs: {
             url: network.ProbeResult(url=url, reachable=True) for url in urls
         },
     )
