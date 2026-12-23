@@ -19,6 +19,15 @@ NAME = "Container network"
 ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
 _DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx-")
+# Docker pulls images from the machine, not from a container: Docker Hub is tested by the Ostorlab services check.
+_MACHINE_ONLY_URLS = (
+    ostorlab_services_check.DOCKER_HUB_REGISTRY_URL,
+    ostorlab_services_check.DOCKER_HUB_AUTH_URL,
+    ostorlab_services_check.DOCKER_HUB_DOWNLOADS_URL,
+)
+# Swarm's routing mesh: agents only join it when they publish a port, scans do not.
+_INGRESS_NETWORK = "ingress"
+_NAME_NOT_RESOLVED = "the name does not resolve"
 # Proxy variables of this machine. The scan containers do not get them.
 _PROXY_VARIABLES = (
     "HTTPS_PROXY",
@@ -50,8 +59,9 @@ def _read_host_routes() -> list[ipaddress.IPv4Network]:
         address = socket.inet_ntoa(struct.pack("<L", int(destination, 16)))
         netmask = socket.inet_ntoa(struct.pack("<L", int(mask, 16)))
         route = ipaddress.IPv4Network(f"{address}/{netmask}", strict=False)
+        # A full-tunnel VPN covers everything with two /1 routes: like the default route, it overlaps every network.
         # Several routes can reach the same network, e.g. two interfaces or metrics: list it once.
-        if route.prefixlen == 0 or route in routes:
+        if route.prefixlen <= 1 or route in routes:
             continue
         routes.append(route)
     return routes
@@ -112,6 +122,8 @@ def _find_overlaps(
                     )
     swarm_overlaps = []
     for name, subnets in _list_docker_subnets(swarm=True).items():
+        if name == _INGRESS_NETWORK:
+            continue
         for subnet in subnets:
             for route in routes:
                 if subnet.overlaps(route) is False:
@@ -141,6 +153,43 @@ def _parse_target_url(target: str) -> str | None:
     return url
 
 
+def _build_overlap_fixes(
+    local_overlaps: list[str], swarm_overlaps: list[str]
+) -> list[str]:
+    fixes = []
+    if len(local_overlaps) > 0:
+        fixes.append(
+            "Move Docker's address pool off your network (default-address-pools in /etc/docker/daemon.json), "
+            "otherwise scans cannot reach the hosts in the overlapping range."
+        )
+    if len(swarm_overlaps) > 0:
+        fixes.append(
+            "Scan networks take their addresses from the Swarm pool, not from default-address-pools: create the "
+            "swarm again with a pool off your network (docker swarm leave --force, then docker swarm init "
+            "--default-addr-pool <range>), otherwise scans cannot reach the hosts in the overlapping range."
+        )
+    return fixes
+
+
+def _probe_from_container_with_retry(
+    urls: list[str], scan_network: str | None
+) -> dict[str, network.ProbeResult]:
+    """Probe from a container, and try the failed addresses once more: a single failed DNS lookup is not a firewall.
+
+    Raises:
+        network.ContainerProbeError: when the test container cannot run the first time.
+    """
+    results = network.probe_from_container(urls, network=scan_network)
+    failed = [url for url, result in results.items() if result.reachable is False]
+    if len(failed) == 0:
+        return results
+    try:
+        results.update(network.probe_from_container(failed, network=scan_network))
+    except network.ContainerProbeError:
+        pass
+    return results
+
+
 def _find_host_proxy() -> str | None:
     """The first proxy variable set on this machine, None without one."""
     return next(
@@ -149,7 +198,7 @@ def _find_host_proxy() -> str | None:
 
 
 def check_container_network(context: check.Context) -> check.CheckResult:
-    """Reach the Ostorlab endpoints and the targets from the machine and from a container, and compare."""
+    """Reach the Ostorlab APIs and the targets from a container, and compare with the machine when one fails."""
     details = []
     invalid_targets = []
     target_urls = []
@@ -160,13 +209,18 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details.append(f"✗ Target {target}: not a URL")
         else:
             target_urls.append(target_url)
-    urls = dict(ostorlab_services_check.endpoints(context))
+    urls = {
+        name: url
+        for name, url in ostorlab_services_check.endpoints(context).items()
+        if url not in _MACHINE_ONLY_URLS
+    }
     for url in target_urls:
         # A target that is also an Ostorlab endpoint is probed and reported once.
         if url not in urls.values():
             urls[f"Target {url}"] = url
     overlaps_skipped = None
-    if _is_in_container() is True:
+    in_container = _is_in_container()
+    if in_container is True:
         overlaps_skipped = (
             "the doctor runs in a container and sees only the container's routes"
         )
@@ -186,12 +240,19 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             # While the scan network exists, to compare the subnet a scan gets from the Swarm pool.
             local_overlaps, swarm_overlaps = _find_overlaps(scan_network)
         try:
-            from_container = network.probe_from_container(
-                list(urls.values()), network=scan_network
+            from_container = _probe_from_container_with_retry(
+                list(urls.values()), scan_network
             )
         except network.ContainerProbeError as e:
             from_container = None
             probe_error = str(e)
+    if overlaps_skipped is not None:
+        overlap_details = [
+            f"Overlaps with the machine's networks not checked: {overlaps_skipped}."
+        ]
+    else:
+        overlap_details = local_overlaps + swarm_overlaps
+    overlap_fixes = _build_overlap_fixes(local_overlaps, swarm_overlaps)
     if from_container is None:
         fix = (
             f"Fix Docker first if the Docker check failed, then check that this machine can pull "
@@ -199,15 +260,18 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         )
         if len(invalid_targets) > 0:
             fix += f" Pass {', '.join(invalid_targets)} as a URL, e.g. --target https://host.example.com."
+        # The overlaps do not need the test container: report them anyway.
+        fix = " ".join([fix] + overlap_fixes)
         return check.CheckResult(
             name=NAME,
             status=check.Status.WARNING,
             summary="could not start a test container",
-            details=details + [probe_error],
+            details=details + [probe_error] + overlap_details,
             fix=fix,
         )
 
     blocked_for_containers = []
+    not_resolved_for_containers = []
     unreachable_targets = []
     reachable = 0
     for name, url in urls.items():
@@ -216,14 +280,28 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             reachable += 1
             details.append(f"✓ {name}")
             continue
-        host_result = network.probe_from_host(url)
         container_error = (
             container_result.error if container_result is not None else "no answer"
         )
+        if in_container is True:
+            # The doctor's own probe would also come from a container: this machine cannot be compared.
+            if url in target_urls and network.host_port(url) not in unreachable_targets:
+                unreachable_targets.append(network.host_port(url))
+            details.append(
+                f"✗ {name}: not reachable from a container ({container_error})"
+            )
+            continue
+        host_result = network.probe_from_host(url)
         if host_result.reachable is True or host_result.tls_intercepted is True:
+            # The machine resolves the name, e.g. from /etc/hosts or a VPN DNS, Docker's DNS does not.
+            failures = (
+                not_resolved_for_containers
+                if container_error == _NAME_NOT_RESOLVED
+                else blocked_for_containers
+            )
             # Two endpoints can share a host, e.g. a custom API and scanner API: name it once in the fix.
-            if network.host_port(url) not in blocked_for_containers:
-                blocked_for_containers.append(network.host_port(url))
+            if network.host_port(url) not in failures:
+                failures.append(network.host_port(url))
             details.append(
                 f"✗ {name}: reachable from this machine, not from a container ({container_error})"
             )
@@ -240,12 +318,12 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"nor from a container ({container_error})"
             )
 
-    if overlaps_skipped is not None:
+    if in_container is True and reachable < len(urls):
         details.append(
-            f"Overlaps with the machine's networks not checked: {overlaps_skipped}."
+            "This machine could not be compared: the doctor runs in a container, run it on the machine to know "
+            "whether only containers are blocked."
         )
-    else:
-        details.extend(local_overlaps + swarm_overlaps)
+    details.extend(overlap_details)
 
     fixes = []
     if len(blocked_for_containers) > 0:
@@ -260,31 +338,27 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"{proxy} is set on this machine, the scan containers do not use it: if this machine reaches "
                 "them through that proxy, the containers need direct access."
             )
-    if len(unreachable_targets) > 0:
+    if len(not_resolved_for_containers) > 0:
         fixes.append(
-            f"Open access from this machine to {', '.join(unreachable_targets)}."
+            f"Docker cannot resolve {', '.join(not_resolved_for_containers)} while this machine can, e.g. from "
+            "/etc/hosts or a VPN DNS: give Docker a DNS server that knows these names (dns in "
+            "/etc/docker/daemon.json)."
         )
+    if len(unreachable_targets) > 0:
+        source = "the scan containers" if in_container is True else "this machine"
+        fixes.append(f"Open access from {source} to {', '.join(unreachable_targets)}.")
     if len(invalid_targets) > 0:
         fixes.append(
             f"Pass {', '.join(invalid_targets)} as a URL, e.g. --target https://host.example.com."
         )
-    if len(local_overlaps) > 0:
-        fixes.append(
-            "Move Docker's address pool off your network (default-address-pools in /etc/docker/daemon.json), "
-            "otherwise scans cannot reach the hosts in the overlapping range."
-        )
-    if len(swarm_overlaps) > 0:
-        fixes.append(
-            "Scan networks take their addresses from the Swarm pool, not from default-address-pools: create the "
-            "swarm again with a pool off your network (docker swarm leave --force, then docker swarm init "
-            "--default-addr-pool <range>), otherwise scans cannot reach the hosts in the overlapping range."
-        )
+    fixes.extend(overlap_fixes)
 
-    if len(blocked_for_containers) > 0:
+    blocked_count = len(blocked_for_containers) + len(not_resolved_for_containers)
+    if blocked_count > 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
-            summary=f"{len(blocked_for_containers)} address(es) reachable from this machine but not from containers",
+            summary=f"{blocked_count} address(es) reachable from this machine but not from containers",
             details=details,
             fix=" ".join(fixes),
         )
