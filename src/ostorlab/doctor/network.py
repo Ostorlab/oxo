@@ -4,6 +4,8 @@ import contextlib
 import dataclasses
 import ssl
 import urllib.parse
+import uuid
+from typing import Iterator
 
 import docker
 import httpx
@@ -91,6 +93,35 @@ def probe_from_host(url: str) -> ProbeResult:
 
 class ContainerProbeError(exceptions.OstorlabError):
     """The test container could not run."""
+
+
+@contextlib.contextmanager
+def scan_network() -> Iterator[str | None]:
+    """A short-lived overlay network built like the one of a scan, removed on exit.
+
+    Scan agents run on an overlay network and reach the outside through docker_gwbridge, not docker0: a firewall
+    rule can treat them differently. Yields None when the network cannot be created, e.g. Swarm is not active.
+    """
+    name = f"ostorlab_doctor_{uuid.uuid4().hex[:12]}"
+    try:
+        with contextlib.closing(docker.from_env()) as client:
+            client.networks.create(
+                name=name,
+                driver="overlay",
+                attachable=True,
+                labels={"ostorlab.doctor": "true"},
+            )
+    except (errors.DockerException, requests_exceptions.RequestException):
+        yield None
+        return
+    try:
+        yield name
+    finally:
+        try:
+            with contextlib.closing(docker.from_env()) as client:
+                client.networks.get(name).remove()
+        except (errors.DockerException, requests_exceptions.RequestException):
+            pass
 
 
 def probe_from_container(
