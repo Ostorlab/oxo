@@ -161,13 +161,13 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
     assert result.tls_intercepted is False
 
 
-def testScanNetwork_whenSwarmIsActive_createsAnAttachableOverlayAndRemovesIt(
+def testCreateScanNetwork_whenSwarmIsActive_createsAnAttachableOverlayAndRemovesIt(
     mocker: plugin.MockerFixture,
 ) -> None:
     client = mock.MagicMock()
     mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
 
-    with network.scan_network() as name:
+    with network.create_scan_network() as name:
         created = client.networks.create.call_args
 
     assert name is not None and name.startswith("ostorlab_doctor_")
@@ -178,7 +178,7 @@ def testScanNetwork_whenSwarmIsActive_createsAnAttachableOverlayAndRemovesIt(
     client.networks.get.return_value.remove.assert_called_once()
 
 
-def testScanNetwork_whenSwarmIsNotActive_yieldsNone(
+def testCreateScanNetwork_whenSwarmIsNotActive_yieldsNone(
     mocker: plugin.MockerFixture,
 ) -> None:
     client = mock.MagicMock()
@@ -187,7 +187,7 @@ def testScanNetwork_whenSwarmIsNotActive_yieldsNone(
     )
     mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
 
-    with network.scan_network() as name:
+    with network.create_scan_network() as name:
         pass
 
     assert name is None
