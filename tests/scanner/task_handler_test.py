@@ -867,6 +867,64 @@ def testPause_whileTasksAreFetched_holdsTheClaimUntilThePauseEnds(
     assert completed_after_pause is True
 
 
+def testStop_whileACompletionWaitsForItsRetry_sendsItAgainAtOnce(
+    mocker: plugin.MockerFixture,
+) -> None:
+    refused = threading.Event()
+
+    def _execute(request: Any) -> dict[str, Any]:
+        if isinstance(request, scanner_tasks.ScannerTasksAPIRequest):
+            return {"data": {"scannerTasks": [_reachability_task("29", [])]}}
+        if (
+            isinstance(request, scanner_tasks.CompleteScannerTaskAPIRequest)
+            and refused.is_set() is False
+        ):
+            refused.set()
+            raise httpx.ConnectError("refused")
+        return {"data": {}}
+
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = _execute
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints={}, retry_wait=tenacity.wait_fixed(30)
+    )
+    handler.start()
+    refused.wait(timeout=5)
+
+    handler.stop()
+
+    assert len(_completions(runner)) == 2
+
+
+def testStop_whenTheCompletionKeepsFailing_shortensTheWaitsBetweenItsRetries(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.object(
+        task_handler, "STOP_RETRY_WAIT", datetime.timedelta(milliseconds=10)
+    )
+    claimed = threading.Event()
+
+    def _execute(request: Any) -> dict[str, Any]:
+        if isinstance(request, scanner_tasks.ScannerTasksAPIRequest):
+            return {"data": {"scannerTasks": [_reachability_task("30", [])]}}
+        if isinstance(request, scanner_tasks.ClaimScannerTaskAPIRequest):
+            claimed.set()
+            return {"data": {}}
+        raise httpx.ConnectError("refused")
+
+    runner = mocker.MagicMock()
+    runner.execute.side_effect = _execute
+    handler = task_handler.TaskHandler(
+        runner=runner, platform_endpoints={}, retry_wait=tenacity.wait_fixed(30)
+    )
+    handler.start()
+    claimed.wait(timeout=5)
+
+    handler.stop()
+
+    assert len(_completions(runner)) == task_handler.COMPLETE_ATTEMPTS
+
+
 def testStop_insideAPause_doesNotWaitForTheWorkerNorRunItsTask(
     mocker: plugin.MockerFixture,
 ) -> None:

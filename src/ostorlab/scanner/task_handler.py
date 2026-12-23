@@ -5,6 +5,7 @@ import datetime
 import json
 import logging
 import threading
+import time
 from collections.abc import Iterator
 from collections.abc import Mapping
 from typing import Any
@@ -25,8 +26,9 @@ COMMAND_KIND = "COMMAND"
 REACHABILITY_KIND = "REACHABILITY"
 PENDING_STATUS = "PENDING"
 POLL_INTERVAL = datetime.timedelta(seconds=5)
-# A guess, not measured: time to end the running task and report it.
+# Guesses, not measured: time to end the running task and report it, and the wait between two attempts to report it.
 STOP_TIMEOUT = datetime.timedelta(seconds=5)
+STOP_RETRY_WAIT = datetime.timedelta(seconds=1)
 # Guesses, not measured: about 90 seconds of waits, to outlast a restart of the scanning engine.
 COMPLETE_ATTEMPTS = 8
 COMPLETE_RETRY_WAIT = tenacity.wait_exponential(multiplier=1, min=1, max=30)
@@ -184,6 +186,7 @@ class TaskHandler:
         retrying = tenacity.Retrying(
             stop=tenacity.stop_after_attempt(COMPLETE_ATTEMPTS),
             wait=self._retry_wait,
+            sleep=self._wait_for_retry,
             retry=tenacity.retry_any(
                 tenacity.retry_if_exception(_is_transient_server_error),
                 tenacity.retry_if_exception_type(TRANSIENT_TRANSPORT_ERRORS),
@@ -203,6 +206,13 @@ class TaskHandler:
             logger.warning("Failed to complete scanner task %s: %s", task_id, e)
             return
         logger.info("Scanner task %s completed, succeeded: %s.", task_id, succeeded)
+
+    def _wait_for_retry(self, seconds: float) -> None:
+        """Wait before a completion is sent again: once the scanner stops, little time is left to send it."""
+        if self._stopped.is_set() is True:
+            time.sleep(min(seconds, STOP_RETRY_WAIT.total_seconds()))
+        else:
+            self._stopped.wait(timeout=seconds)
 
     def _run_task(self, task: dict[str, Any]) -> tuple[bool, Mapping[str, Any]]:
         payload = json.loads(task.get("payload") or "{}")
