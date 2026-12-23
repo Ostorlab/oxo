@@ -5,7 +5,7 @@ import dataclasses
 import ssl
 import urllib.parse
 import uuid
-from typing import Iterator
+from collections.abc import Iterator
 
 import docker
 import httpx

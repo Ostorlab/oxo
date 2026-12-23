@@ -33,7 +33,7 @@ def _mock_probes(
     host_blocked = host_blocked or set()
 
     def from_container(
-        urls: list[str], network: str | None = None
+        urls: list[str], **kwargs: str | None
     ) -> dict[str, network.ProbeResult]:
         return {
             url: network.ProbeResult(
