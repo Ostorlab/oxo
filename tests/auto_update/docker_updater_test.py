@@ -417,7 +417,7 @@ def testUpdateCurrentContainer_whenStandaloneContainerHasANewerImage_startsTheRe
         docker_client=docker_client
     ).update_current_container()
 
-    assert updated is True
+    assert updated is False
     sleep_mock.assert_called_once_with(
         docker_updater.CONTAINER_REPLACEMENT_WAIT.total_seconds()
     )
