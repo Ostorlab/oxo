@@ -10,10 +10,9 @@ from ostorlab.apis import scanner_config
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 NAME = "Account"
-# The API calls of the doctor fail fast: behind a firewall that drops traffic, the default would wait 80 seconds.
-API_TIMEOUT_SECONDS = 15
 _MAX_DETAIL_LENGTH = 300
 _KEY_FIX = (
     "Use an API key of an administrator of the organization that owns the scanner: "
@@ -64,11 +63,16 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             fix=_KEY_FIX,
         )
 
+    # Fail fast: behind a firewall that drops traffic, the API call would wait for the runner's long timeout.
+    api_url = context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+    api_probe = network.probe_from_host(api_url)
+    if api_probe.reachable is False and api_probe.tls_intercepted is False:
+        return _unreadable(f"the API does not answer: {api_probe.error}")
+
     try:
         response = authenticated_runner.AuthenticatedAPIRunner(
             api_key=context.api_key,
             endpoint=context.api_url,
-            timeout=API_TIMEOUT_SECONDS,
         ).execute(scanner_config.ScannerConfigAPIRequest(scanner_id=context.scanner_id))
     except api_runner.UnauthorizedError:
         return check.CheckResult(

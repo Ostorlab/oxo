@@ -49,7 +49,6 @@ class APIRunner(abc.ABC):
         proxy: str | None = None,
         verify: bool = True,
         endpoint: str | None = None,
-        timeout: float = REQUEST_TIMEOUT,
     ) -> None:
         """Constructs the necessary attributes for the object.
 
@@ -57,12 +56,10 @@ class APIRunner(abc.ABC):
             proxy: The proxy through which a request is made. Defaults to None.
             verify: Whether to verify the TLS certificate. Defaults to True.
             endpoint: The API endpoint, None to use the runner default endpoint.
-            timeout: Seconds to wait for each request. Defaults to REQUEST_TIMEOUT.
         """
         self._proxy = proxy
         self._verify = verify
         self._endpoint = endpoint
-        self._timeout = timeout
         self._configuration_manager: config_manager.ConfigurationManager = (
             config_manager.ConfigurationManager()
         )
@@ -97,5 +94,5 @@ class APIRunner(abc.ABC):
                 data=request.data,
                 files=request.files,
                 headers=headers,
-                timeout=self._timeout,
+                timeout=REQUEST_TIMEOUT,
             )

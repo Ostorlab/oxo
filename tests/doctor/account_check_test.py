@@ -10,9 +10,19 @@ from pytest_mock import plugin
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import account_check
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 _RUNNER = "ostorlab.doctor.account_check.authenticated_runner.AuthenticatedAPIRunner"
 CONTEXT = check.Context(api_key="key", scanner_id="scanner-uuid")
+
+
+@pytest.fixture(autouse=True)
+def _mock_api_probe(mocker: plugin.MockerFixture) -> None:
+    """The API answers, unless a test says otherwise: no real network in unit tests."""
+    mocker.patch(
+        "ostorlab.doctor.account_check.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(url=url, reachable=True),
+    )
 
 
 def _mock_response(mocker: plugin.MockerFixture, response: Any) -> None:
@@ -205,13 +215,26 @@ def testCheckAccount_whenTheConfigCannotBeRead_showsTheReason(
     assert result.details == [detail]
 
 
-def testCheckAccount_always_usesAShortApiTimeout(mocker: plugin.MockerFixture) -> None:
+def testCheckAccount_whenTheApiDoesNotAnswer_failsFastWithoutCallingIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.account_check.network.probe_from_host",
+        return_value=network.ProbeResult(
+            url="https://api.ostorlab.co/apis/graphql",
+            reachable=False,
+            error="the connection times out",
+        ),
+    )
     runner = mocker.patch(_RUNNER)
-    runner.return_value.execute.side_effect = httpx.ConnectTimeout("timed out")
 
-    account_check.check_account(CONTEXT)
+    result = account_check.check_account(CONTEXT)
 
-    assert runner.call_args.kwargs["timeout"] == account_check.API_TIMEOUT_SECONDS
+    runner.assert_not_called()
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert result.summary == "could not read the scanner configuration"
+    assert result.details == ["the API does not answer: the connection times out"]
 
 
 @pytest.mark.parametrize(

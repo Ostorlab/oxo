@@ -56,5 +56,5 @@ class PublicAPIRunner(runner.APIRunner):
             return client.post(
                 self.endpoint,
                 data=request.data,
-                timeout=self._timeout,
+                timeout=runner.REQUEST_TIMEOUT,
             )
