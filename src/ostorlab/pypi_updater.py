@@ -108,6 +108,9 @@ class PypiUpdater:
         command = self._get_install_command(target_version=target_version)
         if command is None:
             return False
+        logger.info(
+            "Installing oxo %s with %s.", target_version, self._package_installer.value
+        )
         try:
             result = subprocess.run(
                 args=command,

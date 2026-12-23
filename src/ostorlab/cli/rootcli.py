@@ -22,6 +22,7 @@ console = cli_console.Console()
 # Namespaces of oxo's own loggers. Raising every registered logger instead buries the output: SQLAlchemy echoes
 # each statement and PRAGMA at INFO, and the HTTP clients log a line per request.
 OXO_LOGGERS = ("ostorlab", "CLI")
+SCANNER_COMMAND = "scanner"
 
 
 def _set_loggers_level(level: int) -> None:
@@ -138,7 +139,7 @@ def rootcli(
         _set_loggers_level(logging.INFO)
     if debug is True:
         _set_loggers_level(logging.DEBUG)
-    if auto_update is True:
+    if auto_update is True and ctx.invoked_subcommand != SCANNER_COMMAND:
         _update_oxo()
     if gcp_logging_credential is not None:
         try:

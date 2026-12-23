@@ -311,16 +311,13 @@ def testScannerCommandInvocation_whenAutoUpdateFlagIsGiven_forwardsItToScanner(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
-def testScannerCommandInvocation_whenAutoUpdateIsSet_updatesBeforeStartingTheScanner(
+def testScannerCommandInvocation_whenAutoUpdateIsSet_leavesTheUpdateToTheScanner(
     mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
-    calls = mocker.Mock()
     start_scanner_mock = mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
     get_update_mock = mocker.patch.object(
         pypi_updater.PypiUpdater, "get_available_update", return_value=None
     )
-    calls.attach_mock(get_update_mock, "get_available_update")
-    calls.attach_mock(start_scanner_mock, "start_scanner")
 
     runner = click_testing.CliRunner()
     result = runner.invoke(
@@ -329,10 +326,8 @@ def testScannerCommandInvocation_whenAutoUpdateIsSet_updatesBeforeStartingTheSca
     )
 
     assert result.exit_code == 0, result.output
-    assert [call[0] for call in calls.mock_calls] == [
-        "get_available_update",
-        "start_scanner",
-    ]
+    get_update_mock.assert_not_called()
+    start_scanner_mock.assert_called_once()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
