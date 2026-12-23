@@ -343,11 +343,22 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"{proxy} is set on this machine, the scan containers do not use it: if this machine reaches "
                 "them through that proxy, the containers need direct access."
             )
-    if len(not_resolved_for_containers) > 0:
+    # A firewall that blocks every container connection blocks their DNS too: then no name resolves at all.
+    some_name_resolved = any(
+        result.reachable is True or result.error != _NAME_NOT_RESOLVED
+        for result in from_container.values()
+    )
+    if len(not_resolved_for_containers) > 0 and some_name_resolved is True:
         fixes.append(
             f"Docker cannot resolve {', '.join(not_resolved_for_containers)} while this machine can, e.g. from "
             "/etc/hosts or a VPN DNS: give Docker a DNS server that knows these names (dns in "
             "/etc/docker/daemon.json)."
+        )
+    elif len(not_resolved_for_containers) > 0:
+        fixes.append(
+            f"Containers cannot resolve any name ({', '.join(not_resolved_for_containers)}) while this machine "
+            "can: a firewall rule may block their DNS traffic, allow it from the Docker networks; otherwise give "
+            "Docker a DNS server that knows these names (dns in /etc/docker/daemon.json)."
         )
     if len(unreachable_targets) > 0:
         source = "the scan containers" if in_container is True else "this machine"
