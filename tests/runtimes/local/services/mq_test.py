@@ -236,7 +236,7 @@ def testLocalRabbitMQIsServiceHealthy_whenReadinessChecksExhausted_returnsFalseB
 def testLocalRabbitMQCreateMqAdvancedConfig_always_includesTotalMemoryOverride(
     mocker: plugin.MockerFixture,
 ) -> None:
-    """The RabbitMQ advanced config caps available memory to MQ_MEMORY_RESERVATION so watermarks use universe quota."""
+    """The RabbitMQ advanced config caps available memory to MQ_MEMORY_LIMIT so watermarks use universe quota."""
     docker_client = mocker.MagicMock()
     docker_client.configs.get.side_effect = docker.errors.NotFound("new")
     docker_client.configs.create.return_value.id = "cfg-1"
@@ -247,15 +247,15 @@ def testLocalRabbitMQCreateMqAdvancedConfig_always_includesTotalMemoryOverride(
 
     created_data = docker_client.configs.create.call_args.kwargs["data"]
     assert (
-        f"{{total_memory_available_override_value, {mq.MQ_MEMORY_RESERVATION}}}".encode()
+        f"{{total_memory_available_override_value, {mq.MQ_MEMORY_LIMIT}}}".encode()
         in created_data
     )
 
 
-def testLocalRabbitMQStart_always_limitsServiceMemory(
+def testLocalRabbitMQStart_always_limitsMemoryWithoutReservingIt(
     mocker: plugin.MockerFixture,
 ) -> None:
-    """RabbitMQ gets a hard memory limit so a message flood can't exhaust the host memory."""
+    """RabbitMQ gets a hard memory limit but no reservation, so it can be scheduled on a host with less free memory."""
     docker_client = mocker.MagicMock()
     docker_client.configs.get.side_effect = docker.errors.NotFound("new")
     mocker.patch("docker.from_env", return_value=docker_client)
@@ -265,4 +265,19 @@ def testLocalRabbitMQStart_always_limitsServiceMemory(
 
     resources = docker_client.services.create.call_args.kwargs["resources"]
     assert resources["Limits"] == {"MemoryBytes": mq.MQ_MEMORY_LIMIT}
-    assert resources["Reservations"] == {"MemoryBytes": mq.MQ_MEMORY_RESERVATION}
+    assert "Reservations" not in resources
+
+
+def testLocalRabbitMQStart_always_disablesErlangMemorySegmentCache(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """The broker returns freed memory segments to the OS, so reading a large message back does not leak memory."""
+    docker_client = mocker.MagicMock()
+    docker_client.configs.get.side_effect = docker.errors.NotFound("new")
+    mocker.patch("docker.from_env", return_value=docker_client)
+    lrm = mq.LocalRabbitMQ(name="test_mq", network="test_network")
+
+    lrm.start()
+
+    env = docker_client.services.create.call_args.kwargs["env"]
+    assert "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=+MMmcs 0" in env

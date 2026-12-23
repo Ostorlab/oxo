@@ -30,6 +30,8 @@ class Message(_message.Message):
     CAPTURED_AT_FIELD_NUMBER: _builtins.int
     PERIOD_FROM_FIELD_NUMBER: _builtins.int
     PERIOD_TO_FIELD_NUMBER: _builtins.int
+    CPE_FIELD_NUMBER: _builtins.int
+    OS_CPE_FIELD_NUMBER: _builtins.int
     name: _builtins.str
     port: _builtins.int
     schema: _builtins.str
@@ -45,6 +47,12 @@ class Message(_message.Message):
     """When the period the message holds starts, as an ISO 8601 date and time in UTC; absent: from the beginning."""
     period_to: _builtins.str
     """When it ends, as an ISO 8601 date and time in UTC: the libraries of the archived page cover the period; absent: no period is claimed."""
+    cpe: _builtins.str
+    """CPE 2.3 name of the detected library, when the producer knows it."""
+    os_cpe: _builtins.str
+    """CPE name of the operating system the service was built for, when the producer knows it: a distribution
+    build (cpe:/o:redhat:enterprise_linux:7) backports fixes without changing the library version.
+    """
     def __init__(
         self,
         *,
@@ -58,10 +66,12 @@ class Message(_message.Message):
         captured_at: _builtins.str | None = ...,
         period_from: _builtins.str | None = ...,
         period_to: _builtins.str | None = ...,
+        cpe: _builtins.str | None = ...,
+        os_cpe: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["captured_at", b"captured_at", "detail", b"detail", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "name", b"name", "period_from", b"period_from", "period_to", b"period_to", "port", b"port", "schema", b"schema"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["captured_at", b"captured_at", "cpe", b"cpe", "detail", b"detail", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "name", b"name", "os_cpe", b"os_cpe", "period_from", b"period_from", "period_to", b"period_to", "port", b"port", "schema", b"schema"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["captured_at", b"captured_at", "detail", b"detail", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "name", b"name", "period_from", b"period_from", "period_to", b"period_to", "port", b"port", "schema", b"schema"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["captured_at", b"captured_at", "cpe", b"cpe", "detail", b"detail", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "name", b"name", "os_cpe", b"os_cpe", "period_from", b"period_from", "period_to", b"period_to", "port", b"port", "schema", b"schema"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

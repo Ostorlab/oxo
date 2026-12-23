@@ -1,0 +1,27 @@
+name: Ostorlab source code scan
+
+on:
+  pull_request:
+    types: [opened, labeled]
+permissions:
+  contents: read
+jobs:
+  ostorlab_source_code_scan:
+    # Scan when the PR is opened or labeled `scan`. Skip closed PRs, PRs from
+    # forks (they get no secrets) and Dependabot PRs, even when labeled.
+    if: >-
+      (github.event.action == 'opened' || github.event.label.name == 'scan') &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: Ostorlab source code scan
+    steps:
+      - name: Launch Ostorlab source code scan
+        uses: Ostorlab/ostorlab_actions@1eb5857eaccff5199d8fb53cc21f487fdd1bcc9d
+        with:
+          scan_profile: source_code_fast_scan
+          asset_type: repository
+          scan_title: "${{ github.event.repository.name }} #${{ github.event.pull_request.number }}"
+          ostorlab_api_key: ${{ secrets.SOURCE_CODE_SCAN_API_KEY }}

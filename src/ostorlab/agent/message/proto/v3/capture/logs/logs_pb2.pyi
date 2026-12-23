@@ -17,26 +17,97 @@ else:
 DESCRIPTOR: _descriptor.FileDescriptor
 
 @_typing.final
+class AndroidMetadata(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    PACKAGE_NAME_FIELD_NUMBER: _builtins.int
+    package_name: _builtins.str
+    def __init__(
+        self,
+        *,
+        package_name: _builtins.str | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["package_name", b"package_name"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["package_name", b"package_name"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___AndroidMetadata: _TypeAlias = AndroidMetadata  # noqa: Y015
+
+@_typing.final
+class IOSMetadata(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    BUNDLE_ID_FIELD_NUMBER: _builtins.int
+    bundle_id: _builtins.str
+    def __init__(
+        self,
+        *,
+        bundle_id: _builtins.str | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["bundle_id", b"bundle_id"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["bundle_id", b"bundle_id"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___IOSMetadata: _TypeAlias = IOSMetadata  # noqa: Y015
+
+@_typing.final
+class HarmonyOSMetadata(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    BUNDLE_NAME_FIELD_NUMBER: _builtins.int
+    bundle_name: _builtins.str
+    def __init__(
+        self,
+        *,
+        bundle_name: _builtins.str | None = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["bundle_name", b"bundle_name"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["bundle_name", b"bundle_name"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___HarmonyOSMetadata: _TypeAlias = HarmonyOSMetadata  # noqa: Y015
+
+@_typing.final
 class Message(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
     TIMESTAMP_FIELD_NUMBER: _builtins.int
     LEVEL_FIELD_NUMBER: _builtins.int
     MESSAGE_FIELD_NUMBER: _builtins.int
+    ANDROID_METADATA_FIELD_NUMBER: _builtins.int
+    IOS_METADATA_FIELD_NUMBER: _builtins.int
+    HARMONYOS_METADATA_FIELD_NUMBER: _builtins.int
     timestamp: _builtins.float
     level: _builtins.str
     message: _builtins.str
+    @_builtins.property
+    def android_metadata(self) -> Global___AndroidMetadata: ...
+    @_builtins.property
+    def ios_metadata(self) -> Global___IOSMetadata: ...
+    @_builtins.property
+    def harmonyos_metadata(self) -> Global___HarmonyOSMetadata: ...
     def __init__(
         self,
         *,
         timestamp: _builtins.float | None = ...,
         level: _builtins.str | None = ...,
         message: _builtins.str | None = ...,
+        android_metadata: Global___AndroidMetadata | None = ...,
+        ios_metadata: Global___IOSMetadata | None = ...,
+        harmonyos_metadata: Global___HarmonyOSMetadata | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["level", b"level", "message", b"message", "timestamp", b"timestamp"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["android_metadata", b"android_metadata", "harmonyos_metadata", b"harmonyos_metadata", "ios_metadata", b"ios_metadata", "level", b"level", "message", b"message", "metadata_oneof", b"metadata_oneof", "timestamp", b"timestamp"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["level", b"level", "message", b"message", "timestamp", b"timestamp"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["android_metadata", b"android_metadata", "harmonyos_metadata", b"harmonyos_metadata", "ios_metadata", b"ios_metadata", "level", b"level", "message", b"message", "metadata_oneof", b"metadata_oneof", "timestamp", b"timestamp"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
-    def WhichOneof(self, oneof_group: _Never) -> None: ...
+    _WhichOneofReturnType_metadata_oneof: _TypeAlias = _typing.Literal["android_metadata", "ios_metadata", "harmonyos_metadata"]  # noqa: Y015
+    _WhichOneofArgType_metadata_oneof: _TypeAlias = _typing.Literal["metadata_oneof", b"metadata_oneof"]  # noqa: Y015
+    def WhichOneof(self, oneof_group: _WhichOneofArgType_metadata_oneof) -> _WhichOneofReturnType_metadata_oneof | None: ...
 
 Global___Message: _TypeAlias = Message  # noqa: Y015

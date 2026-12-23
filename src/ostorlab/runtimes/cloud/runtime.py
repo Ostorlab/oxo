@@ -24,6 +24,7 @@ from ostorlab.apis import agent_details
 from ostorlab.apis import agent_group
 from ostorlab.apis import assets as api_assets
 from ostorlab.apis import create_agent_scan
+from ostorlab.apis import create_scan_from_agent_group_definition
 from ostorlab.apis import scan_list
 from ostorlab.apis import scan_stop
 from ostorlab.apis import vulnz_describe
@@ -43,6 +44,11 @@ logger = logging.getLogger(__name__)
 
 AgentType = dict[str, Any]
 console = cli_console.Console()
+
+_SCAN_FROM_AGENT_GROUP_DEFINITION_UNKNOWN_ERRORS = (
+    f'Cannot query field "{create_scan_from_agent_group_definition.MUTATION_NAME}"',
+    f'Unknown type "{create_scan_from_agent_group_definition.SCAN_INPUT_TYPE}"',
+)
 
 
 class CloudRuntime(runtime.Runtime[int]):
@@ -118,16 +124,19 @@ class CloudRuntime(runtime.Runtime[int]):
             name = agent_group_definition.name
             description = agent_group_definition.description
 
-            console.info("Creating agent group")
-            agent_group_id = self._create_agent_group(
-                api_runner, name, description, agents
-            )
-
             console.info("Creating asset")
             asset_id = self._create_asset(api_runner, asset)
 
             console.info("Creating scan")
-            self._create_scan(api_runner, asset_id, agent_group_id, title)
+            is_scan_created = self._create_scan_from_agent_group_definition(
+                api_runner, asset_id, name, agents, title
+            )
+            if is_scan_created is False:
+                console.info("Creating agent group")
+                agent_group_id = self._create_agent_group(
+                    api_runner, name, description, agents
+                )
+                self._create_scan(api_runner, asset_id, agent_group_id, title)
 
             console.success("Scan created successfully.")
         except runner.ResponseError as error_msg:
@@ -688,6 +697,37 @@ class CloudRuntime(runtime.Runtime[int]):
         response = api_runner.execute(request)
         asset_id = response["data"]["createAsset"]["asset"]["id"]
         return typing.cast(int | str, asset_id)
+
+    def _create_scan_from_agent_group_definition(
+        self,
+        api_runner: authenticated_runner.AuthenticatedAPIRunner,
+        asset_id: int | str,
+        name: typing.Optional[str],
+        agents: builtins.list[AgentType],
+        title: typing.Optional[str],
+    ) -> bool:
+        """Sends an API request to create a scan that runs the agents of the agent group definition.
+
+        Returns:
+            True once the scan is created, False when the API does not offer this request yet.
+        """
+        request = create_scan_from_agent_group_definition.CreateScanFromAgentGroupDefinitionAPIRequest(
+            title, asset_id, name, agents
+        )
+        try:
+            api_runner.execute_ubjson_request(request)
+        except runner.ResponseError as error:
+            if any(
+                unknown_error in str(error)
+                for unknown_error in _SCAN_FROM_AGENT_GROUP_DEFINITION_UNKNOWN_ERRORS
+            ):
+                logger.debug(
+                    "The API cannot create a scan from an agent group definition: %s",
+                    error,
+                )
+                return False
+            raise
+        return True
 
     def _create_scan(
         self,

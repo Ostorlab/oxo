@@ -95,3 +95,69 @@ def testSerialize_whenCookieLastsTheSession_shouldLeaveItsExpiryOut() -> None:
     assert message.cookies[0].HasField("expires") is False
     assert message.cookies[0].http_only is True
     assert list(message.contacted_hosts) == []
+
+
+def testSerialize_whenContactedHostTypesSet_shouldRoundTripHostsAndResourceTypes() -> (
+    None
+):
+    raw = serializer.serialize(
+        "v3.fingerprint.domain_name.service.http",
+        {
+            "name": "example.com",
+            "port": 443,
+            "schema": "https",
+            "url": "https://example.com/",
+            "contacted_hosts": ["example.com", "cdn.example.net", "px.example.org"],
+            "contacted_host_types": [
+                {"host": "example.com", "resource_types": ["script", "image", "xhr"]},
+                {
+                    "host": "cdn.example.net",
+                    "resource_types": ["stylesheet", "font", "script"],
+                },
+                {"host": "px.example.org", "resource_types": ["iframe", "other"]},
+            ],
+        },
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.fingerprint.domain_name.service.http", raw)
+
+    assert isinstance(message, http_pb2.Message)
+    assert list(message.contacted_hosts) == [
+        "example.com",
+        "cdn.example.net",
+        "px.example.org",
+    ]
+    assert [host.host for host in message.contacted_host_types] == [
+        "example.com",
+        "cdn.example.net",
+        "px.example.org",
+    ]
+    assert list(message.contacted_host_types[0].resource_types) == [
+        "script",
+        "image",
+        "xhr",
+    ]
+    assert list(message.contacted_host_types[1].resource_types) == [
+        "stylesheet",
+        "font",
+        "script",
+    ]
+    assert list(message.contacted_host_types[2].resource_types) == ["iframe", "other"]
+
+
+def testDeserialize_whenContactedHostTypesAbsent_shouldLeaveItEmpty() -> None:
+    raw = serializer.serialize(
+        "v3.fingerprint.domain_name.service.http",
+        {
+            "name": "example.com",
+            "port": 443,
+            "schema": "https",
+            "url": "https://example.com/",
+            "contacted_hosts": ["example.com"],
+        },
+    ).SerializeToString()
+
+    message = serializer.deserialize("v3.fingerprint.domain_name.service.http", raw)
+
+    assert isinstance(message, http_pb2.Message)
+    assert len(message.contacted_host_types) == 0

@@ -30,6 +30,8 @@ class Message(_message.Message):
     LIBRARY_NAME_FIELD_NUMBER: _builtins.int
     LIBRARY_VERSION_FIELD_NUMBER: _builtins.int
     DETAIL_FIELD_NUMBER: _builtins.int
+    CPE_FIELD_NUMBER: _builtins.int
+    OS_CPE_FIELD_NUMBER: _builtins.int
     host: _builtins.str
     mask: _builtins.str
     version: _builtins.int
@@ -40,6 +42,12 @@ class Message(_message.Message):
     library_name: _builtins.str
     library_version: _builtins.str
     detail: _builtins.str
+    cpe: _builtins.str
+    """CPE 2.3 name of the detected library, when the producer knows it."""
+    os_cpe: _builtins.str
+    """CPE name of the operating system the service was built for, when the producer knows it: a distribution
+    build (cpe:/o:redhat:enterprise_linux:7) backports fixes without changing the library version.
+    """
     def __init__(
         self,
         *,
@@ -53,10 +61,12 @@ class Message(_message.Message):
         library_name: _builtins.str | None = ...,
         library_version: _builtins.str | None = ...,
         detail: _builtins.str | None = ...,
+        cpe: _builtins.str | None = ...,
+        os_cpe: _builtins.str | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["detail", b"detail", "host", b"host", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "mask", b"mask", "port", b"port", "protocol", b"protocol", "service", b"service", "version", b"version"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["cpe", b"cpe", "detail", b"detail", "host", b"host", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "mask", b"mask", "os_cpe", b"os_cpe", "port", b"port", "protocol", b"protocol", "service", b"service", "version", b"version"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["detail", b"detail", "host", b"host", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "mask", b"mask", "port", b"port", "protocol", b"protocol", "service", b"service", "version", b"version"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["cpe", b"cpe", "detail", b"detail", "host", b"host", "library_name", b"library_name", "library_type", b"library_type", "library_version", b"library_version", "mask", b"mask", "os_cpe", b"os_cpe", "port", b"port", "protocol", b"protocol", "service", b"service", "version", b"version"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
