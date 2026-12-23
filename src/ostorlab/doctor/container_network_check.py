@@ -141,7 +141,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             urls[f"Target {url}"] = url
     probe_error = ""
     with network.scan_network() as scan_network:
-        if scan_network is None:
+        on_default_network = scan_network is None
+        if on_default_network is True:
             details.append(
                 "Tested from Docker's default network, not a scan network: Docker could not create one "
                 "(is Swarm active?)."
@@ -264,6 +265,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     if reachable < len(urls):
         # The others are not reachable at all: the Ostorlab services check reports them.
         summary = f"{reachable} of {len(urls)} addresses reachable from containers"
+    if on_default_network is True:
+        # The details of an OK result are not shown: say it in the summary.
+        summary += ", tested from Docker's default network, not a scan network"
     if overlaps_skipped is not None:
         # The details of an OK result are not shown: say it in the summary.
         summary += ", Docker network overlaps not checked"
