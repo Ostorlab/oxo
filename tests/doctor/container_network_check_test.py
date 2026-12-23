@@ -17,10 +17,10 @@ SCAN_NETWORK = "ostorlab_doctor_test"
 
 
 @pytest.fixture(autouse=True)
-def _scan_network(mocker: plugin.MockerFixture) -> None:
+def _mock_scan_network(mocker: plugin.MockerFixture) -> None:
     """No real Docker network in unit tests."""
     mocker.patch(
-        f"{_MODULE}.network.scan_network",
+        f"{_MODULE}.network.create_scan_network",
         side_effect=lambda: contextlib.nullcontext(SCAN_NETWORK),
     )
 
@@ -58,8 +58,8 @@ def _mock_probes(
         f"{_MODULE}.network.probe_from_container", side_effect=from_container
     )
     mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
-    mocker.patch(f"{_MODULE}._overlaps", return_value=[])
-    mocker.patch(f"{_MODULE}._in_container", return_value=False)
+    mocker.patch(f"{_MODULE}._find_overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     return container_probe
 
@@ -132,7 +132,7 @@ def testCheckContainerNetwork_whenOnlyADockerNetworkOverlaps_returnsWarning(
 ) -> None:
     _mock_probes(mocker)
     mocker.patch(
-        f"{_MODULE}._overlaps",
+        f"{_MODULE}._find_overlaps",
         return_value=["Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24"],
     )
 
@@ -161,14 +161,14 @@ def testOverlaps_whenDockerSubnetsCoverCompanyRoutes_reportsEachOne(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        f"{_MODULE}._host_routes",
+        f"{_MODULE}._read_host_routes",
         return_value=[
             ipaddress.IPv4Network("172.18.4.0/24"),
             ipaddress.IPv4Network("172.19.8.0/24"),
         ],
     )
     mocker.patch(
-        f"{_MODULE}._docker_subnets",
+        f"{_MODULE}._list_docker_subnets",
         return_value={
             "bridge": [ipaddress.IPv4Network("172.17.0.0/16")],
             "ostorlab": [
@@ -178,7 +178,7 @@ def testOverlaps_whenDockerSubnetsCoverCompanyRoutes_reportsEachOne(
         },
     )
 
-    overlaps = container_network_check._overlaps()
+    overlaps = container_network_check._find_overlaps()
 
     assert overlaps == [
         "Docker network ostorlab (172.18.0.0/16) overlaps 172.18.4.0/24",
@@ -198,7 +198,7 @@ def testHostRoutes_skipsDefaultRouteAndDockerInterfaces(
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
 
-    result = container_network_check._host_routes()
+    result = container_network_check._read_host_routes()
 
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
 
@@ -276,11 +276,11 @@ def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
 def testCheckContainerNetwork_whenRunInTheOxoImage_skipsTheOverlaps(
     mocker: plugin.MockerFixture,
 ) -> None:
-    in_container = container_network_check._in_container
+    in_container = container_network_check._is_in_container
     _mock_probes(mocker)
-    mocker.patch(f"{_MODULE}._in_container", new=in_container)
+    mocker.patch(f"{_MODULE}._is_in_container", new=in_container)
     mocker.patch.dict(f"{_MODULE}.os.environ", {"OXO_DOCKER_IMAGE": "true"})
-    overlaps = mocker.patch(f"{_MODULE}._overlaps")
+    overlaps = mocker.patch(f"{_MODULE}._find_overlaps")
 
     result = container_network_check.check_container_network(check.Context())
 
@@ -325,7 +325,7 @@ def testCheckContainerNetwork_whenNotOnLinux_saysTheOverlapsAreNotChecked(
 ) -> None:
     _mock_probes(mocker)
     mocker.patch(f"{_MODULE}.sys.platform", "darwin")
-    overlaps = mocker.patch(f"{_MODULE}._overlaps")
+    overlaps = mocker.patch(f"{_MODULE}._find_overlaps")
 
     result = container_network_check.check_container_network(check.Context())
 
@@ -348,8 +348,8 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
             url: network.ProbeResult(url=url, reachable=True) for url in urls
         },
     )
-    mocker.patch(f"{_MODULE}._overlaps", return_value=[])
-    mocker.patch(f"{_MODULE}._in_container", return_value=False)
+    mocker.patch(f"{_MODULE}._find_overlaps", return_value=[])
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     endpoint = "https://api.ostorlab.co/apis/graphql"
 
@@ -420,7 +420,7 @@ def testHostRoutes_withACompanyVxlanInterface_keepsItsRoute(
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
 
-    result = container_network_check._host_routes()
+    result = container_network_check._read_host_routes()
 
     assert result == [ipaddress.IPv4Network("10.10.0.0/16")]
 
@@ -436,7 +436,7 @@ def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
 
-    result = container_network_check._host_routes()
+    result = container_network_check._read_host_routes()
 
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
 
@@ -456,7 +456,7 @@ def testCheckContainerNetwork_whenNoScanNetworkCanBeCreated_saysItTestedTheDefau
 ) -> None:
     _mock_probes(mocker)
     mocker.patch(
-        f"{_MODULE}.network.scan_network",
+        f"{_MODULE}.network.create_scan_network",
         side_effect=lambda: contextlib.nullcontext(None),
     )
 
