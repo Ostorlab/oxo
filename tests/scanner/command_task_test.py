@@ -52,12 +52,15 @@ def testRunCommand_whenCommandFails_returnsExitCodeAndStderr() -> None:
     assert command_task.is_successful(result) is False
 
 
-def testRunCommand_whenCommandExceedsTimeout_killsItAndReportsTimeout() -> None:
+def testRunCommand_whenCommandExceedsTimeout_killsItAndReportsTimeout(
+    tmp_path: pathlib.Path,
+) -> None:
     result = command_task.run_command(
-        command="echo started; sleep 30",
+        command=f"echo started; sleep 30 & echo $! > {tmp_path}/pid; wait",
         timeout=datetime.timedelta(seconds=1),
     )
 
+    assert _is_dead_or_zombie(int((tmp_path / "pid").read_text())) is True
     assert result["timed_out"] is True
     assert result["exit_code"] is None
     assert result["stdout"] == "started\n"
