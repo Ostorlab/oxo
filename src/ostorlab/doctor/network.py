@@ -158,7 +158,7 @@ class ContainerProbeError(exceptions.OstorlabError):
 
 
 @contextlib.contextmanager
-def scan_network() -> Iterator[str | None]:
+def create_scan_network() -> Iterator[str | None]:
     """A short-lived overlay network built like the one of a scan, removed on exit.
 
     Scan agents run on an overlay network and reach the outside through docker_gwbridge, not docker0: a firewall
