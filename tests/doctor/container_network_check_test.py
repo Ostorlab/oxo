@@ -806,3 +806,23 @@ def testCheckContainerNetwork_withAPlatformTcpHostBlockedForContainers_reportsIt
         for detail in result.details
     )
     assert "bus.example.com:30222" in (result.fix or "")
+
+
+def testCheckContainerNetwork_withDockerHubFromThePlatformList_leavesItToTheMachine(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.container_endpoints",
+        return_value={
+            "Ostorlab API": "https://api.ostorlab.co:443/",
+            "Docker Hub registry": "https://registry-1.docker.io:443/",
+            "Docker Hub authentication": "https://auth.docker.io:443/",
+            "Docker Hub downloads": "https://production.cloudflare.docker.com:443/",
+        },
+    )
+    probe = _mock_probes(mocker)
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert probe.call_args_list[0].args[0] == ["https://api.ostorlab.co:443/"]
+    assert result.summary == "1 address reachable from containers"
