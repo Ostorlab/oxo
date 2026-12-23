@@ -18,7 +18,7 @@ from google.cloud import logging as gcp_logging
 from google.cloud.logging import handlers as gcp_logging_handlers
 from pytest_mock import plugin
 
-from ostorlab import auto_updater
+from ostorlab import pypi_updater
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.cli import rootcli
 from ostorlab.cli.scanner import scanner as scanner_cli
@@ -297,7 +297,7 @@ def testScannerCommandInvocation_whenAutoUpdateFlagIsGiven_forwardsItToScanner(
 ) -> None:
     start_scanner_mock = mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
     mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value=None
+        pypi_updater.PypiUpdater, "get_available_update", return_value=None
     )
 
     runner = click_testing.CliRunner()
@@ -312,12 +312,12 @@ def testScannerCommandInvocation_whenAutoUpdateFlagIsGiven_forwardsItToScanner(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
 def testScannerCommandInvocation_whenAutoUpdateIsSet_updatesBeforeStartingTheScanner(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     calls = mocker.Mock()
     start_scanner_mock = mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value=None
+        pypi_updater.PypiUpdater, "get_available_update", return_value=None
     )
     calls.attach_mock(get_update_mock, "get_available_update")
     calls.attach_mock(start_scanner_mock, "start_scanner")

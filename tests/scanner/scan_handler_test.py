@@ -9,7 +9,8 @@ import pytest
 import tenacity
 from pytest_mock import plugin
 
-from ostorlab import auto_updater
+from ostorlab import docker_updater
+from ostorlab import pypi_updater
 from ostorlab.apis.runners import runner as base_runner
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
@@ -610,7 +611,7 @@ def testFetchAvailableScans_whenPermanentHttpxFailure_doesNotRetry(
 
 
 def testHandleMessages_whenAutoUpdateAndHostIsIdle_updatesBeforePollingAndRestarts(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     docker_client = mocker.MagicMock()
     docker_client.services.list.return_value = []
@@ -618,13 +619,13 @@ def testHandleMessages_whenAutoUpdateAndHostIsIdle_updatesBeforePollingAndRestar
         "ostorlab.scanner.scan_handler.docker.from_env", return_value=docker_client
     )
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value="2.26.0"
+        pypi_updater.PypiUpdater, "get_available_update", return_value="2.26.0"
     )
     install_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "install_version", return_value=True
+        pypi_updater.PypiUpdater, "install_version", return_value=True
     )
     restart_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "restart", side_effect=SystemExit
+        pypi_updater.PypiUpdater, "restart", side_effect=SystemExit
     )
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
@@ -642,7 +643,7 @@ def testHandleMessages_whenAutoUpdateAndHostIsIdle_updatesBeforePollingAndRestar
 
 
 def testHandleMessages_whenAutoUpdateAndScansAreRunning_doesNotUpdate(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     docker_client = mocker.MagicMock()
     docker_client.services.list.return_value = [
@@ -655,7 +656,7 @@ def testHandleMessages_whenAutoUpdateAndScansAreRunning_doesNotUpdate(
         "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
     )
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update"
+        pypi_updater.PypiUpdater, "get_available_update"
     )
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
@@ -681,7 +682,7 @@ def testHandleMessages_whenAutoUpdateIsDisabled_doesNotUpdate(
         "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
     )
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update"
+        pypi_updater.PypiUpdater, "get_available_update"
     )
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
@@ -695,7 +696,7 @@ def testHandleMessages_whenAutoUpdateIsDisabled_doesNotUpdate(
 
 
 def testHandleMessages_whenInstallFails_keepsPollingWithoutRestarting(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     docker_client = mocker.MagicMock()
     docker_client.services.list.return_value = []
@@ -706,10 +707,10 @@ def testHandleMessages_whenInstallFails_keepsPollingWithoutRestarting(
         "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
     )
     mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value="2.26.0"
+        pypi_updater.PypiUpdater, "get_available_update", return_value="2.26.0"
     )
-    mocker.patch.object(auto_updater.AutoUpdater, "install_version", return_value=False)
-    restart_mock = mocker.patch.object(auto_updater.AutoUpdater, "restart")
+    mocker.patch.object(pypi_updater.PypiUpdater, "install_version", return_value=False)
+    restart_mock = mocker.patch.object(pypi_updater.PypiUpdater, "restart")
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
     )
@@ -725,7 +726,7 @@ def testHandleMessages_whenInstallFails_keepsPollingWithoutRestarting(
 
 
 def testHandleMessages_afterAnUpdateCheck_waitsAnHourForTheNextOne(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     """The first check runs at 1000s, so the next one is due at 4600s, not at 4599s."""
     docker_client = mocker.MagicMock()
@@ -737,7 +738,7 @@ def testHandleMessages_afterAnUpdateCheck_waitsAnHourForTheNextOne(
     time_mock.monotonic.side_effect = [1000.0, 1000.0, 1000.0, 4599.0, 4600.0, 4600.0]
     time_mock.sleep.side_effect = [None, None, RuntimeError("stop")]
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value=None
+        pypi_updater.PypiUpdater, "get_available_update", return_value=None
     )
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
@@ -752,9 +753,13 @@ def testHandleMessages_afterAnUpdateCheck_waitsAnHourForTheNextOne(
     assert get_update_mock.call_count == 2
 
 
-def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksForUpdates(
-    mocker: plugin.MockerFixture,
+def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_updatesTheContainerInsteadOfPip(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", "true")
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=True
+    )
     docker_client = mocker.MagicMock()
     docker_client.services.list.return_value = []
     mocker.patch(
@@ -763,13 +768,179 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
     mocker.patch(
         "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
     )
+    current_container = mocker.MagicMock()
+    current_container.labels = {}
     mocker.patch.object(
-        auto_updater.AutoUpdater,
-        "is_running_in_official_docker_image",
-        return_value=True,
+        docker_updater.DockerUpdater,
+        "current_container",
+        new_callable=mocker.PropertyMock,
+        return_value=current_container,
+    )
+    update_container_mock = mocker.patch.object(
+        docker_updater.DockerUpdater, "update_current_container", return_value=False
     )
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update"
+        pypi_updater.PypiUpdater, "get_available_update"
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter, auto_update=True)
+    runner = mocker.MagicMock()
+    runner.execute.return_value = {"data": {"scans": {"scans": []}}}
+
+    with pytest.raises(RuntimeError, match="stop"):
+        handler.handle_messages(runner=runner)
+
+    update_container_mock.assert_called_once_with()
+    get_update_mock.assert_not_called()
+    runner.execute.assert_called_once()
+
+
+def testHandleMessages_whenAutoUpdateRunsInADockerComposeProject_neverUpdates(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", "true")
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=True
+    )
+    docker_client = mocker.MagicMock()
+    docker_client.services.list.return_value = []
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=docker_client
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
+    )
+    current_container = mocker.MagicMock()
+    current_container.labels = {"com.docker.compose.project": "oxo"}
+    mocker.patch.object(
+        docker_updater.DockerUpdater,
+        "current_container",
+        new_callable=mocker.PropertyMock,
+        return_value=current_container,
+    )
+    update_container_mock = mocker.patch.object(
+        docker_updater.DockerUpdater, "update_current_container"
+    )
+    get_update_mock = mocker.patch.object(
+        pypi_updater.PypiUpdater, "get_available_update"
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter, auto_update=True)
+    runner = mocker.MagicMock()
+    runner.execute.return_value = {"data": {"scans": {"scans": []}}}
+
+    with pytest.raises(RuntimeError, match="stop"):
+        handler.handle_messages(runner=runner)
+
+    update_container_mock.assert_not_called()
+    get_update_mock.assert_not_called()
+    runner.execute.assert_called_once()
+
+
+def testHandleMessages_whenAutoUpdateRunsInTheImageAndScansAreRunning_doesNotUpdateTheContainer(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", "true")
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=True
+    )
+    docker_client = mocker.MagicMock()
+    docker_client.services.list.return_value = [
+        mocker.MagicMock(attrs={"Spec": {"Labels": {"ostorlab.universe": "42"}}})
+    ]
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=docker_client
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
+    )
+    current_container = mocker.MagicMock()
+    current_container.labels = {}
+    mocker.patch.object(
+        docker_updater.DockerUpdater,
+        "current_container",
+        new_callable=mocker.PropertyMock,
+        return_value=current_container,
+    )
+    update_container_mock = mocker.patch.object(
+        docker_updater.DockerUpdater, "update_current_container"
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter, auto_update=True)
+
+    with pytest.raises(RuntimeError, match="stop"):
+        handler.handle_messages(runner=mocker.MagicMock())
+
+    update_container_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("image_variable", "in_docker_container"), [("true", False), ("false", True)]
+)
+def testHandleMessages_whenImageVariableDoesNotMatchTheDockerDetection_neverUpdates(
+    mocker: plugin.MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    image_variable: str,
+    in_docker_container: bool,
+) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", image_variable)
+    mocker.patch.object(
+        docker_updater,
+        "is_running_in_docker_container",
+        return_value=in_docker_container,
+    )
+    docker_client = mocker.MagicMock()
+    docker_client.services.list.return_value = []
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=docker_client
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
+    )
+    update_container_mock = mocker.patch.object(
+        docker_updater.DockerUpdater, "update_current_container"
+    )
+    get_update_mock = mocker.patch.object(
+        pypi_updater.PypiUpdater, "get_available_update"
+    )
+    state_reporter = scanner_state_reporter.ScannerStateReporter(
+        scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
+    )
+    handler = scan_handler.ScanHandler(state_reporter=state_reporter, auto_update=True)
+    runner = mocker.MagicMock()
+    runner.execute.return_value = {"data": {"scans": {"scans": []}}}
+
+    with pytest.raises(RuntimeError, match="stop"):
+        handler.handle_messages(runner=runner)
+
+    update_container_mock.assert_not_called()
+    get_update_mock.assert_not_called()
+
+
+def testHandleMessages_whenNotInstalledByPipPipxOrUv_neverUpdates(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OXO_DOCKER_IMAGE", raising=False)
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=False
+    )
+    mocker.patch.object(pypi_updater, "get_package_installer", return_value=None)
+    docker_client = mocker.MagicMock()
+    docker_client.services.list.return_value = []
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.docker.from_env", return_value=docker_client
+    )
+    mocker.patch(
+        "ostorlab.scanner.scan_handler.time.sleep", side_effect=RuntimeError("stop")
+    )
+    get_update_mock = mocker.patch.object(
+        pypi_updater.PypiUpdater, "get_available_update"
     )
     state_reporter = scanner_state_reporter.ScannerStateReporter(
         scanner_id="GGBD-DJJD-DKJK-DJDD", hostname="test-host", ip="192.168.0.1"
@@ -782,4 +953,3 @@ def testHandleMessages_whenAutoUpdateRunsInTheOfficialDockerImage_neverChecksFor
         handler.handle_messages(runner=runner)
 
     get_update_mock.assert_not_called()
-    runner.execute.assert_called_once()

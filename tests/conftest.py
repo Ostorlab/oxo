@@ -20,6 +20,8 @@ from pytest_mock import plugin
 from werkzeug import test as werkzeug_test
 
 import ostorlab
+from ostorlab import docker_updater
+from ostorlab import pypi_updater
 from ostorlab.agent import definitions as agent_definitions
 from ostorlab.agent.message import message as agent_message
 from ostorlab.agent.mixins import agent_report_vulnerability_mixin
@@ -1766,7 +1768,7 @@ def scan_run_cli_runner(mocker: plugin.MockerFixture) -> testing.CliRunner:
 @pytest.fixture
 def installed_version(mocker: plugin.MockerFixture) -> None:
     """Pin the installed ostorlab version (oxo tool)."""
-    mocker.patch("ostorlab.auto_updater.metadata.version", return_value="2.25.15")
+    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.25.15")
 
 
 @pytest.fixture
@@ -1779,6 +1781,17 @@ def python_312(mocker: plugin.MockerFixture) -> None:
 
 
 @pytest.fixture
-def outside_official_docker_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run as outside the official ostorlab/oxo Docker image, whatever host runs the tests."""
+def installed_with_pip(
+    monkeypatch: pytest.MonkeyPatch, mocker: plugin.MockerFixture
+) -> None:
+    """Run as a pip install from PyPI outside of Docker and of the official ostorlab/oxo image, whatever host runs
+    the tests."""
     monkeypatch.delenv("OXO_DOCKER_IMAGE", raising=False)
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=False
+    )
+    mocker.patch.object(
+        pypi_updater,
+        "get_package_installer",
+        return_value=pypi_updater.PackageInstaller.PIP,
+    )

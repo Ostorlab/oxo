@@ -7,9 +7,12 @@ from typing import Any
 from typing import cast
 
 import click
+import docker
+from docker import errors as docker_errors
 
-from ostorlab import auto_updater
 from ostorlab import configuration_manager
+from ostorlab import docker_updater
+from ostorlab import pypi_updater
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import types as cli_types
 
@@ -33,14 +36,28 @@ def _set_loggers_level(level: int) -> None:
         logging.getLogger(name).setLevel(level)
 
 
-def _update_and_restart() -> None:
-    """Update to the latest ostorlab version (oxo tool) on PyPI and restart it."""
-    updater = auto_updater.AutoUpdater()
-    if updater.is_running_in_official_docker_image() is True:
+def _update_docker_image() -> None:
+    """Pull the latest image of the official ostorlab/oxo Docker image tag."""
+    try:
+        updater = docker_updater.DockerUpdater(docker_client=docker.from_env())
+    except docker_errors.DockerException:
         console.warning(
-            text="oxo runs in the ostorlab/oxo Docker image, auto update is skipped: pull the latest image instead."
+            text="The Docker socket is not available in the oxo container, auto update is skipped."
         )
         return
+    if updater.can_update_current_container() is False:
+        console.warning(
+            text="The oxo container cannot be updated, auto update is skipped."
+        )
+        return
+    # Only pull: running the command on the new image needs a new container, detached from the user's `docker run`.
+    if updater.pull_latest_image() is True:
+        console.success(text="Pulled the latest oxo image, the next run uses it.")
+
+
+def _update_pypi_package(package_installer: pypi_updater.PackageInstaller) -> None:
+    """Update to the latest ostorlab version (oxo tool) on PyPI and restart the command on it."""
+    updater = pypi_updater.PypiUpdater(package_installer=package_installer)
     latest_version = updater.get_available_update()
     if latest_version is None:
         return
@@ -52,6 +69,23 @@ def _update_and_restart() -> None:
         return
     console.success(text=f"oxo updated to {latest_version}, restarting the command.")
     updater.restart()
+
+
+def _update_oxo() -> None:
+    """Update oxo with the method it was installed with."""
+    in_official_docker_image = docker_updater.is_running_in_official_docker_image()
+    in_docker_container = docker_updater.is_running_in_docker_container()
+    if in_official_docker_image is True and in_docker_container is True:
+        _update_docker_image()
+        return
+    if in_official_docker_image is False and in_docker_container is False:
+        package_installer = pypi_updater.get_package_installer()
+        if package_installer is not None:
+            _update_pypi_package(package_installer=package_installer)
+            return
+    console.warning(
+        text="oxo runs neither in the official Docker image nor from PyPI with pip, pipx or uv, auto update is skipped."
+    )
 
 
 @click.group()
@@ -105,7 +139,7 @@ def rootcli(
     if debug is True:
         _set_loggers_level(logging.DEBUG)
     if auto_update is True:
-        _update_and_restart()
+        _update_oxo()
     if gcp_logging_credential is not None:
         try:
             import google.cloud.logging

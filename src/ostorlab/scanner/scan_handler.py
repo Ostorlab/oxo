@@ -13,7 +13,8 @@ import httpx
 import tenacity
 from docker.models import services
 
-from ostorlab import auto_updater
+from ostorlab import docker_updater
+from ostorlab import pypi_updater
 from ostorlab.apis import scan_update_state
 from ostorlab.apis import scanner_config
 from ostorlab.apis import scans_discover
@@ -66,16 +67,37 @@ class ScanHandler:
         auto_update: bool = False,
     ) -> None:
         self._state_reporter = state_reporter
-        self._auto_updater = auto_updater.AutoUpdater()
+        self._docker_client = docker.from_env()
         self._auto_update = auto_update
-        if (
-            auto_update is True
-            and self._auto_updater.is_running_in_official_docker_image() is True
-        ):
-            logger.warning(
-                "oxo runs in the ostorlab/oxo Docker image, auto update is disabled: pull the latest image instead."
+        self._pypi_updater: pypi_updater.PypiUpdater | None = None
+        self._docker_updater: docker_updater.DockerUpdater | None = None
+        if auto_update is True:
+            in_official_docker_image = (
+                docker_updater.is_running_in_official_docker_image()
             )
-            self._auto_update = False
+            in_docker_container = docker_updater.is_running_in_docker_container()
+            package_installer = None
+            if in_official_docker_image is False and in_docker_container is False:
+                package_installer = pypi_updater.get_package_installer()
+            if in_official_docker_image is True and in_docker_container is True:
+                self._docker_updater = docker_updater.DockerUpdater(
+                    docker_client=self._docker_client
+                )
+                if self._docker_updater.can_update_current_container() is False:
+                    logger.warning(
+                        "The oxo container cannot be updated, auto update is disabled."
+                    )
+                    self._docker_updater = None
+                    self._auto_update = False
+            elif package_installer is not None:
+                self._pypi_updater = pypi_updater.PypiUpdater(
+                    package_installer=package_installer
+                )
+            else:
+                logger.warning(
+                    "oxo runs neither in the official Docker image nor from PyPI with pip, pipx or uv, auto update is disabled."
+                )
+                self._auto_update = False
         self._next_update_check = time.monotonic()
         self._api_url = api_url
         self._snapshot_settings = snapshot_settings
@@ -85,7 +107,6 @@ class ScanHandler:
         self._retry_wait: tenacity.wait.WaitBaseT = (
             retry_wait if retry_wait is not None else SCANNER_RETRY_WAIT
         )
-        self._docker_client = docker.from_env()
 
     def close(self) -> None:
         self._docker_client.close()
@@ -148,7 +169,7 @@ class ScanHandler:
                 time.sleep(WAIT_CHECK_MESSAGES.seconds)
 
     def _update_if_idle(self, running_universes: int) -> None:
-        """Update oxo and restart on the new version, only while no scan runs on the host."""
+        """Update oxo, its Docker image or its PyPI package, only while no scan runs on the host."""
         if running_universes > 0:
             logger.debug(
                 "%s universe(s) running, postponing the oxo update.", running_universes
@@ -158,15 +179,10 @@ class ScanHandler:
         self._next_update_check = (
             time.monotonic() + AUTO_UPDATE_INTERVAL.total_seconds()
         )
-        latest_version = self._auto_updater.get_available_update()
-        if latest_version is None:
-            return
-        logger.info("Updating oxo to %s.", latest_version)
-        if self._auto_updater.install_version(target_version=latest_version) is False:
-            return
-        logger.info("oxo %s installed, restarting the scanner on it.", latest_version)
-        self.close()
-        self._auto_updater.restart()
+        if self._docker_updater is not None:
+            self._docker_updater.update_current_container()
+        elif self._pypi_updater is not None:
+            self._pypi_updater.update_and_restart()
 
     def _fetch_available_scans(
         self, runner: scanner_runner.ScannerAPIRunner
