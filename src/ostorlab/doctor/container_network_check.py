@@ -270,8 +270,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             fix=fix,
         )
 
-    blocked_for_containers = []
-    not_resolved_for_containers = []
+    blocked_for_containers: list[str] = []
+    not_resolved_for_containers: list[str] = []
     unreachable_targets = []
     reachable = 0
     for name, url in urls.items():

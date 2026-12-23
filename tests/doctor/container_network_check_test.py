@@ -652,7 +652,7 @@ def testCheckContainerNetwork_whenDockerCannotResolveAName_tellsToGiveDockerADns
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
 
     result = container_network_check.check_container_network(
-        check.Context(targets=[TARGET])
+        check.Context(targets=(TARGET,))
     )
 
     assert result.status == check.Status.ERROR
@@ -669,7 +669,7 @@ def testCheckContainerNetwork_whenRunInAContainer_doesNotCompareWithTheMachine(
     host_probe = mocker.patch(f"{_MODULE}.network.probe_from_host")
 
     result = container_network_check.check_container_network(
-        check.Context(targets=[TARGET])
+        check.Context(targets=(TARGET,))
     )
 
     host_probe.assert_not_called()
