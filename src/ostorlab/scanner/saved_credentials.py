@@ -25,13 +25,13 @@ class SavedCredentials:
     scanner_url: str | None = None
 
 
-def _path() -> pathlib.Path:
+def _get_path() -> pathlib.Path:
     return configuration_manager.OSTORLAB_PRIVATE_DIR / FILE_NAME
 
 
 def save(credentials: SavedCredentials) -> None:
     """Save the credentials, readable by this user only. Never raises: the scanner starts anyway."""
-    path = _path()
+    path = _get_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -47,7 +47,7 @@ def save(credentials: SavedCredentials) -> None:
 def load() -> SavedCredentials | None:
     """The credentials saved by the last scanner started by this user, None when there are none."""
     try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
+        data = json.loads(_get_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if (

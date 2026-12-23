@@ -62,7 +62,7 @@ class Service:
         return f"{self.host}:{self.port}"
 
 
-def _services(count: int, kind: str = "") -> str:
+def _format_service_count(count: int, kind: str = "") -> str:
     return f"{count} {kind}service{'' if count == 1 else 's'}"
 
 
@@ -80,14 +80,14 @@ def endpoints(context: check.Context) -> dict[str, str]:
     }
 
 
-def _built_in_services(context: check.Context) -> list[Service]:
+def _list_built_in_services(context: check.Context) -> list[Service]:
     return [
         Service(name=name, owner=Owner.OSTORLAB, url=url)
         for name, url in endpoints(context).items()
     ]
 
 
-def _platform_services(context: check.Context) -> list[Service] | None:
+def _fetch_platform_services(context: check.Context) -> list[Service] | None:
     """The services listed by the platform for this scanner, None when it gives none."""
     if context.scanner_id is None:
         return None
@@ -193,18 +193,18 @@ def _platform_services(context: check.Context) -> list[Service] | None:
     configured = {service.address for service in services}
     missing = [
         service
-        for service in _built_in_services(context)
+        for service in _list_built_in_services(context)
         if service.address not in configured
     ]
     return missing + services
 
 
-def container_endpoints(context: check.Context) -> dict[str, str]:
+def list_container_endpoints(context: check.Context) -> dict[str, str]:
     """The services the scan agents reach, by name: the platform's list for this scanner, else the built-in endpoints.
 
     Tested from a container by the container network check. A TCP service is given as tcp://host:port.
     """
-    services = _platform_services(context) or _built_in_services(context)
+    services = _fetch_platform_services(context) or _list_built_in_services(context)
     urls: dict[str, str] = {}
     for service in services:
         third_party = " (third party)" if service.owner == Owner.THIRD_PARTY else ""
@@ -233,7 +233,7 @@ def _probe(service: Service) -> network.ProbeResult:
     return network.probe_tcp(str(service.host), int(service.port or 0))
 
 
-def _proxy_address() -> str | None:
+def _find_proxy_address() -> str | None:
     """The host:port of the HTTPS proxy set on this machine, without its credentials. None without one."""
     proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
     if proxy is None or len(proxy.strip()) == 0:
@@ -251,7 +251,7 @@ def _proxy_address() -> str | None:
 
 def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     """Check that every service answers from this machine, and that HTTPS is not intercepted."""
-    services = _platform_services(context) or _built_in_services(context)
+    services = _fetch_platform_services(context) or _list_built_in_services(context)
     # In parallel: behind a firewall that drops traffic, every probe waits for its timeout.
     with futures.ThreadPoolExecutor(
         max_workers=min(len(services), MAX_PARALLEL_PROBES)
@@ -289,7 +289,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         return check.CheckResult(
             name=NAME,
             status=check.Status.OK,
-            summary=f"{_services(len(services))} reachable",
+            summary=f"{_format_service_count(len(services))} reachable",
             details=details,
         )
     fixes = []
@@ -299,7 +299,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         if address not in intercepted and address not in ip_not_allowed
     ]
     if len(not_intercepted) > 0:
-        proxy = _proxy_address()
+        proxy = _find_proxy_address()
         if proxy is None:
             proxy_fix = (
                 "Behind a proxy, set HTTPS_PROXY for the scanner and configure the same proxy for the Docker "
@@ -321,9 +321,11 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     if len(ip_not_allowed) > 0:
         fixes.append(IP_ALLOWLIST_FIX)
     shared = "" if shared_reason is None else f": {shared_reason}"
-    blocked_summary = _services(len(ostorlab_blocked), "Ostorlab ")
+    blocked_summary = _format_service_count(len(ostorlab_blocked), "Ostorlab ")
     if len(third_party_blocked) > 0:
-        blocked_summary += f" and {_services(len(third_party_blocked), 'third-party ')}"
+        blocked_summary += (
+            f" and {_format_service_count(len(third_party_blocked), 'third-party ')}"
+        )
     if len(ostorlab_blocked) > 0:
         return check.CheckResult(
             name=NAME,
@@ -335,7 +337,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
-        summary=f"{_services(len(third_party_blocked), 'third-party ')} not reachable, some agents will find "
+        summary=f"{_format_service_count(len(third_party_blocked), 'third-party ')} not reachable, some agents will find "
         f"less{shared}",
         details=details,
         fix=" ".join(fixes),

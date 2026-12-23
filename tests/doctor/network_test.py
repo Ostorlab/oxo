@@ -210,7 +210,7 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
     ],
 )
 def testPlainError_always_givesPlainWords(error: str, plain: str) -> None:
-    result = network.plain_error(error)
+    result = network.format_plain_error(error)
 
     assert result == plain
 

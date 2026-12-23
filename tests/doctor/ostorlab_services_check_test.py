@@ -498,7 +498,7 @@ def testContainerEndpoints_withThePlatformList_returnsEveryHostAndTheConfiguredE
 ) -> None:
     _mock_platform(mocker, _PLATFORM_HOSTS)
 
-    urls = ostorlab_services_check.container_endpoints(_SCANNER)
+    urls = ostorlab_services_check.list_container_endpoints(_SCANNER)
 
     assert urls["Ostorlab API"] == "https://api.ostorlab.co:443/"
     assert urls["OSV vulnerability data (third party)"] == "https://api.osv.dev:443/"
@@ -530,7 +530,7 @@ def testContainerEndpoints_whenTwoHostsShareAPurpose_keepsBoth(
         ],
     )
 
-    urls = ostorlab_services_check.container_endpoints(_SCANNER)
+    urls = ostorlab_services_check.list_container_endpoints(_SCANNER)
 
     assert urls["AI gateway"] == "https://gw1.example.com:443/"
     assert urls["AI gateway (gw2.example.com:443)"] == "https://gw2.example.com:443/"

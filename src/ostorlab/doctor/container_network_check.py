@@ -264,7 +264,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details.append(f"✗ Target {target}: not a URL")
     urls = {
         name: url
-        for name, url in ostorlab_services_check.container_endpoints(context).items()
+        for name, url in ostorlab_services_check.list_container_endpoints(
+            context
+        ).items()
         if network.host_port(url) not in _MACHINE_ONLY_ADDRESSES
     }
     for url in target_urls:

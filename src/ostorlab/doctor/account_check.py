@@ -33,7 +33,7 @@ def find_unreachable_api(url: str) -> str | None:
     return None
 
 
-def _error_detail(error: Exception) -> str:
+def _format_error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
     message = str(error)
     if message.startswith("Response status code is ") is True:
@@ -41,7 +41,7 @@ def _error_detail(error: Exception) -> str:
     return network.describe(error)[:_MAX_DETAIL_LENGTH]
 
 
-def _unreadable(detail: str) -> check.CheckResult:
+def _build_unreadable_result(detail: str) -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.ERROR,
@@ -51,7 +51,7 @@ def _unreadable(detail: str) -> check.CheckResult:
     )
 
 
-def _or_default(value: Any, default: Any) -> Any:
+def _get_or_default(value: Any, default: Any) -> Any:
     return default if value is None else value
 
 
@@ -77,7 +77,7 @@ def check_account(context: check.Context) -> check.CheckResult | None:
         context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
     )
     if api_error is not None:
-        return _unreadable(f"the API does not answer: {api_error}")
+        return _build_unreadable_result(f"the API does not answer: {api_error}")
     try:
         response = authenticated_runner.AuthenticatedAPIRunner(
             api_key=context.api_key,
@@ -92,28 +92,28 @@ def check_account(context: check.Context) -> check.CheckResult | None:
         )
     # ValueError: a body that is not JSON, e.g. a proxy page answering 200. InvalidURL: a bad --api-url.
     except (api_runner.Error, httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
-        return _unreadable(_error_detail(e))
+        return _build_unreadable_result(_format_error_detail(e))
     except AttributeError:
         # The runner reads "errors" from the body: JSON that is not an object, e.g. [] or null, fails there.
-        return _unreadable("the answer is not a GraphQL answer")
+        return _build_unreadable_result("the answer is not a GraphQL answer")
 
     # A proxy can answer 200 with JSON that is not a GraphQL answer, e.g. [] or {"message": "blocked"}.
     data: Any = response.get("data") if isinstance(response, dict) is True else None
     # Only null means "nothing found": a falsy value of the wrong type, e.g. [], is a mangled answer.
     page: Any = (
-        _or_default(data.get("scanners"), {})
+        _get_or_default(data.get("scanners"), {})
         if isinstance(data, dict) is True
         else None
     )
     scanners: Any = (
-        _or_default(page.get("scanners"), [])
+        _get_or_default(page.get("scanners"), [])
         if isinstance(page, dict) is True
         else None
     )
     if isinstance(scanners, list) is False or any(
         isinstance(scanner, dict) is False for scanner in scanners
     ):
-        return _unreadable("the answer is not a GraphQL answer")
+        return _build_unreadable_result("the answer is not a GraphQL answer")
     if len(scanners) == 0:
         return check.CheckResult(
             name=NAME,
@@ -122,9 +122,9 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             fix="Copy the scanner identifier from the Scanners page, and use an API key of the same organization.",
         )
     scanner = scanners[0]
-    config = _or_default(scanner.get("config"), {})
+    config = _get_or_default(scanner.get("config"), {})
     if isinstance(config, dict) is False:
-        return _unreadable("the answer is not a GraphQL answer")
+        return _build_unreadable_result("the answer is not a GraphQL answer")
     if config.get("apiKey") is None:
         return check.CheckResult(
             name=NAME,
@@ -146,7 +146,7 @@ def _check_registration(
         context.scanner_url or scanner_runner.SCANNER_GRAPHQL_ENDPOINT
     )
     if engine_error is not None:
-        return _unreachable_scanning_engine(
+        return _build_unreachable_engine_result(
             ConnectionError(f"the scanning engine does not answer: {engine_error}")
         )
     try:
@@ -172,7 +172,7 @@ def _check_registration(
                 status=check.Status.OK,
                 summary=f"API key can run scanner {scanner_name}",
             )
-        return _unreachable_scanning_engine(e)
+        return _build_unreachable_engine_result(e)
     # ValueError: a body that is not JSON, e.g. a proxy page answering 200. AttributeError: JSON that is
     # not an object. InvalidURL: a bad --scanner-url.
     except (
@@ -182,18 +182,18 @@ def _check_registration(
         ValueError,
         AttributeError,
     ) as e:
-        return _unreachable_scanning_engine(e)
+        return _build_unreachable_engine_result(e)
 
     # Only currentScanner null means the key is unknown: a missing data or key is a mangled answer, e.g. a
     # proxy page answering {"message": "blocked"}.
     data: Any = response.get("data")
     if isinstance(data, dict) is False or ("currentScanner" in data) is False:
-        return _unreachable_scanning_engine(
+        return _build_unreachable_engine_result(
             ValueError("the answer is not a GraphQL answer")
         )
-    current: Any = _or_default(data["currentScanner"], {})
+    current: Any = _get_or_default(data["currentScanner"], {})
     if isinstance(current, dict) is False:
-        return _unreachable_scanning_engine(
+        return _build_unreachable_engine_result(
             ValueError("the answer is not a GraphQL answer")
         )
     registered_id = current.get("scannerId")
@@ -218,7 +218,7 @@ def _check_registration(
     )
 
 
-def _engine_error(error: Exception) -> str:
+def _format_engine_error(error: Exception) -> str:
     if isinstance(error, (httpx.TransportError, OSError)) is True:
         return f"could not connect to the scanning engine: {network.describe(error)}"
     # e.g. a proxy's 502 page: the status, never the whole page.
@@ -227,14 +227,14 @@ def _engine_error(error: Exception) -> str:
     if message.startswith(prefix) is True:
         status = message[len(prefix) :].partition(":")[0]
         return f"the scanning engine answers with an error (HTTP {status})"
-    return _error_detail(error)
+    return _format_error_detail(error)
 
 
-def _unreachable_scanning_engine(error: Exception) -> check.CheckResult:
+def _build_unreachable_engine_result(error: Exception) -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
         summary="could not confirm the scanner registration with the scanning engine",
-        details=[_engine_error(error)],
+        details=[_format_engine_error(error)],
         fix="Check the Ostorlab services check, then run the doctor again.",
     )

@@ -76,7 +76,7 @@ _PLAIN_ERRORS = {
 }
 
 
-def plain_error(error: str) -> str:
+def format_plain_error(error: str) -> str:
     """An error such as "[Errno 111] Connection refused" in plain words: "the connection is refused"."""
     text = re.sub(r"^\[Errno -?\d+\]\s*", "", error.strip())
     return _PLAIN_ERRORS.get(text.lower(), text)
@@ -98,12 +98,12 @@ def describe(error: BaseException) -> str:
     # system error is the part that explains it.
     system_errors = re.findall(r"\[Errno -?\d+\] ([^'\")\]]+)", message)
     if len(system_errors) > 0:
-        return plain_error(system_errors[-1])
+        return format_plain_error(system_errors[-1])
     if len(message) == 0:
         if isinstance(error, (httpx.ConnectError, requests_exceptions.ConnectionError)):
             return "could not connect"
         return type(error).__name__
-    return plain_error(message)
+    return format_plain_error(message)
 
 
 def host_port(url: str) -> str:
@@ -155,7 +155,9 @@ def probe_tcp(host: str, port: int) -> ProbeResult:
         return ProbeResult(url=url, reachable=False, error="the connection times out")
     except OSError as e:
         return ProbeResult(
-            url=url, reachable=False, error=plain_error(e.strerror or type(e).__name__)
+            url=url,
+            reachable=False,
+            error=format_plain_error(e.strerror or type(e).__name__),
         )
     return ProbeResult(url=url, reachable=True)
 

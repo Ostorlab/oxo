@@ -489,7 +489,7 @@ def testCheckContainerNetwork_withThePlatformList_probesItsHostsFromAContainer(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        f"{_MODULE}.ostorlab_services_check.container_endpoints",
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
         return_value={
             "Ostorlab API": "https://api.ostorlab.co:443/",
             "Exploit feed (third party)": "https://feed.example.com:443/",
@@ -778,7 +778,7 @@ def testCheckContainerNetwork_withAPlatformTcpHostBlockedForContainers_reportsIt
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        f"{_MODULE}.ostorlab_services_check.container_endpoints",
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
         return_value={
             "Ostorlab API": "https://api.ostorlab.co:443/",
             "Stop scan bus": "tcp://bus.example.com:30222",
@@ -814,7 +814,7 @@ def testCheckContainerNetwork_withDockerHubFromThePlatformList_leavesItToTheMach
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        f"{_MODULE}.ostorlab_services_check.container_endpoints",
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
         return_value={
             "Ostorlab API": "https://api.ostorlab.co:443/",
             "Docker Hub registry": "https://registry-1.docker.io:443/",

@@ -28,7 +28,7 @@ DEFAULT_CHECKS: list[check.Check] = [
 ]
 
 
-def _display_name(run_check: check.Check) -> str:
+def _get_display_name(run_check: check.Check) -> str:
     """The name the check reports under, e.g. Host size, from the NAME of its module."""
     module = sys.modules.get(getattr(run_check, "__module__", ""))
     name = getattr(module, "NAME", None)
@@ -52,7 +52,7 @@ def run_checks(
         checks = DEFAULT_CHECKS
     results = []
     for run_check in checks:
-        name = _display_name(run_check)
+        name = _get_display_name(run_check)
         try:
             result = run_check(context)
             if result is not None:

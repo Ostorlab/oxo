@@ -34,7 +34,7 @@ WRITE_TIMEOUT_SECONDS = 30
 _IMPACT = "Ostorlab cannot see the logs of this scanner to help when a scan fails."
 
 
-def _logging_credential(context: check.Context) -> str | None:
+def _fetch_logging_credential(context: check.Context) -> str | None:
     api_error = account_check.find_unreachable_api(
         context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
     )
@@ -89,8 +89,8 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
             context.api_key is None
             and configuration_manager.ConfigurationManager().authorization_token is None
         ):
-            return _no_credential_read()
-        credential = _logging_credential(context)
+            return _build_no_credential_result()
+        credential = _fetch_logging_credential(context)
     # The Account check reports why the scanner configuration cannot be read. AttributeError, TypeError and
     # IndexError: an answer that is not a GraphQL answer, e.g. from a proxy.
     except (
@@ -102,7 +102,7 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
         TypeError,
         IndexError,
     ):
-        return _no_credential_read()
+        return _build_no_credential_result()
     if credential is None:
         return check.CheckResult(
             name=NAME,
@@ -126,7 +126,7 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
     writer.start()
     writer.join(timeout=WRITE_TIMEOUT_SECONDS)
     if writer.is_alive() is True:
-        return _write_failed(TimeoutError())
+        return _build_write_failed_result(TimeoutError())
     if len(errors) > 0:
         if isinstance(
             errors[0],
@@ -137,7 +137,7 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
                 OSError,
             ),
         ):
-            return _write_failed(errors[0])
+            return _build_write_failed_result(errors[0])
         raise errors[0]
     return check.CheckResult(
         name=NAME,
@@ -146,7 +146,7 @@ def check_logs(context: check.Context) -> check.CheckResult | None:
     )
 
 
-def _no_credential_read() -> check.CheckResult:
+def _build_no_credential_result() -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.WARNING,
@@ -156,7 +156,7 @@ def _no_credential_read() -> check.CheckResult:
     )
 
 
-def _write_failed(error: Exception) -> check.CheckResult:
+def _build_write_failed_result(error: Exception) -> check.CheckResult:
     # A refused or unreadable credential is not a network problem. TransportError is a GoogleAuthError raised
     # when oauth2.googleapis.com cannot be reached.
     credential_refused = isinstance(

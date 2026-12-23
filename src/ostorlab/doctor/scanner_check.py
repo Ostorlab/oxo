@@ -18,14 +18,14 @@ _RUN_FIX = (
 )
 
 
-def _installed_version() -> str:
+def _get_installed_version() -> str:
     try:
         return metadata.version(auto_updater.PACKAGE_NAME)
     except metadata.PackageNotFoundError:
         return "unknown"
 
 
-def _scanner_running(scanner_id: str) -> bool:
+def _is_scanner_running(scanner_id: str) -> bool:
     """Whether an `ostorlab scanner` process for this scanner runs on this machine, in a container or not."""
     if len(scanner_id) == 0:
         return False
@@ -64,7 +64,7 @@ _PYPI_FIX = (
 
 def check_scanner(context: check.Context) -> check.CheckResult:
     """Check that oxo is up to date and, with a scanner id, that the scanner is running."""
-    version = _installed_version()
+    version = _get_installed_version()
     details = []
     fixes = []
     status = check.Status.OK
@@ -85,7 +85,7 @@ def check_scanner(context: check.Context) -> check.CheckResult:
 
     summary = f"oxo {version}"
     if context.scanner_id is not None:
-        if _scanner_running(context.scanner_id) is True:
+        if _is_scanner_running(context.scanner_id) is True:
             summary += f", scanner {context.scanner_id} running"
         else:
             status = check.Status.WARNING
