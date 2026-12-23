@@ -491,3 +491,46 @@ def testCheckOstorlabServices_whenTwoAllowlistedHostsRefuseTheIp_saysTheReasonOn
     assert result.summary == (
         "2 Ostorlab services not reachable: this machine's public IP is not allowed"
     )
+
+
+def testContainerEndpoints_withThePlatformList_returnsTheHttpHostsAndTheConfiguredEndpoints(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(mocker, _PLATFORM_HOSTS)
+
+    urls = ostorlab_services_check.container_endpoints(_SCANNER)
+
+    assert urls["Ostorlab API"] == "https://api.ostorlab.co:443/"
+    assert urls["OSV vulnerability data (third party)"] == "https://api.osv.dev:443/"
+    assert "Ostorlab scanner API" in urls
+    assert "Docker Hub downloads" in urls
+    assert all(url.startswith("tcp://") is False for url in urls.values())
+
+
+def testContainerEndpoints_whenTwoHostsShareAPurpose_keepsBoth(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_platform(
+        mocker,
+        [
+            {
+                "host": "gw1.example.com",
+                "port": 443,
+                "scheme": "https",
+                "owner": "OSTORLAB",
+                "purpose": "AI gateway",
+            },
+            {
+                "host": "gw2.example.com",
+                "port": 443,
+                "scheme": "https",
+                "owner": "OSTORLAB",
+                "purpose": "AI gateway",
+            },
+        ],
+    )
+
+    urls = ostorlab_services_check.container_endpoints(_SCANNER)
+
+    assert urls["AI gateway"] == "https://gw1.example.com:443/"
+    assert urls["AI gateway (gw2.example.com:443)"] == "https://gw2.example.com:443/"

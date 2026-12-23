@@ -458,3 +458,28 @@ def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
     result = container_network_check._host_routes()
 
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
+
+
+def testCheckContainerNetwork_withThePlatformList_probesItsHostsFromAContainer(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.container_endpoints",
+        return_value={
+            "Ostorlab API": "https://api.ostorlab.co:443/",
+            "Exploit feed (third party)": "https://feed.example.com:443/",
+        },
+    )
+    _mock_probes(mocker, container_blocked={"https://feed.example.com:443/"})
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.ERROR
+    assert "✓ Ostorlab API" in result.details
+    assert any(
+        detail.startswith(
+            "✗ Exploit feed (third party): reachable from this machine, not from a container"
+        )
+        for detail in result.details
+    )
+    assert "feed.example.com:443" in (result.fix or "")

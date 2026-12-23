@@ -134,7 +134,7 @@ def _host_proxy() -> str | None:
 
 
 def check_container_network(context: check.Context) -> check.CheckResult:
-    """Reach the Ostorlab endpoints and the targets from the machine and from a container, and compare."""
+    """Reach the services the scans need and the targets from the machine and from a container, and compare."""
     details = []
     invalid_targets = []
     skipped_targets = []
@@ -151,7 +151,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         else:
             invalid_targets.append(target)
             details.append(f"✗ Target {target}: not a URL")
-    urls = dict(ostorlab_services_check.endpoints(context))
+    urls = ostorlab_services_check.container_endpoints(context)
     for url in target_urls:
         # A target that is also an Ostorlab endpoint is probed and reported once.
         if url not in urls.values():

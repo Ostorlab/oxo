@@ -192,6 +192,24 @@ def _platform_services(context: check.Context) -> list[Service] | None:
     return missing + services
 
 
+def container_endpoints(context: check.Context) -> dict[str, str]:
+    """The HTTP(S) services the scan agents reach, by name: the platform's list for this scanner, else the built-in
+    endpoints. Tested from a container by the container network check; TCP services are tested from this machine
+    only."""
+    services = _platform_services(context) or _built_in_services(context)
+    urls: dict[str, str] = {}
+    for service in services:
+        if service.url is None:
+            continue
+        third_party = " (third party)" if service.owner == Owner.THIRD_PARTY else ""
+        name = f"{service.name}{third_party}"
+        # Two hosts can share a purpose: keep both, named by their address.
+        if name in urls:
+            name = f"{name} ({service.address})"
+        urls[name] = service.url
+    return urls
+
+
 def _probe(service: Service) -> network.ProbeResult:
     if service.url is not None:
         result = network.probe_from_host(service.url)
