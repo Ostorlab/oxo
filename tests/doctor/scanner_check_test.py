@@ -163,6 +163,8 @@ def testCheckScanner_whenAnArgumentValueIsDoctor_stillSeesTheScanner(
 def testCheckScanner_whenPypiCannotBeReached_saysTheVersionIsNotChecked(
     mocker: plugin.MockerFixture,
 ) -> None:
+    # Pinned: without package metadata, e.g. from a source checkout, the updater never calls PyPI.
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
     mocker.patch(
         "ostorlab.auto_updater.httpx.get", side_effect=httpx.ConnectError("blocked")
     )
