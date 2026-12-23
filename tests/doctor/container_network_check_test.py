@@ -1,5 +1,6 @@
 """Unit tests for the Container network doctor check."""
 
+import contextlib
 import ipaddress
 
 import pytest
@@ -11,6 +12,16 @@ from ostorlab.doctor import network
 
 _MODULE = "ostorlab.doctor.container_network_check"
 TARGET = "https://intranet.example.com/"
+SCAN_NETWORK = "ostorlab_doctor_test"
+
+
+@pytest.fixture(autouse=True)
+def _scan_network(mocker: plugin.MockerFixture) -> None:
+    """No real Docker network in unit tests."""
+    mocker.patch(
+        f"{_MODULE}.network.scan_network",
+        side_effect=lambda: contextlib.nullcontext(SCAN_NETWORK),
+    )
 
 
 def _mock_probes(
@@ -21,7 +32,9 @@ def _mock_probes(
     container_blocked = container_blocked or set()
     host_blocked = host_blocked or set()
 
-    def from_container(urls: list[str]) -> dict[str, network.ProbeResult]:
+    def from_container(
+        urls: list[str], **kwargs: str | None
+    ) -> dict[str, network.ProbeResult]:
         return {
             url: network.ProbeResult(
                 url=url,
@@ -327,7 +340,7 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
 ) -> None:
     probe = mocker.patch(
         f"{_MODULE}.network.probe_from_container",
-        side_effect=lambda urls: {
+        side_effect=lambda urls, **kwargs: {
             url: network.ProbeResult(url=url, reachable=True) for url in urls
         },
     )
@@ -422,3 +435,32 @@ def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
     result = container_network_check._host_routes()
 
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
+
+
+def testCheckContainerNetwork_always_probesFromAScanNetwork(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+
+    container_network_check.check_container_network(check.Context())
+
+    probe = container_network_check.network.probe_from_container
+    assert probe.call_args.kwargs["network"] == SCAN_NETWORK
+
+
+def testCheckContainerNetwork_whenNoScanNetworkCanBeCreated_saysItTestedTheDefaultNetwork(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+    mocker.patch(
+        f"{_MODULE}.network.scan_network",
+        side_effect=lambda: contextlib.nullcontext(None),
+    )
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.OK
+    assert (
+        "Tested from Docker's default network, not a scan network: Docker could not create one (is Swarm active?)."
+        in result.details
+    )
