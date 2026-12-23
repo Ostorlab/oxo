@@ -156,9 +156,21 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         # A target that is also an Ostorlab endpoint is probed and reported once.
         if url not in urls.values():
             urls[f"Target {url}"] = url
-    try:
-        from_container = network.probe_from_container(list(urls.values()))
-    except network.ContainerProbeError as e:
+    probe_error = ""
+    with network.scan_network() as scan_network:
+        if scan_network is None:
+            details.append(
+                "Tested from Docker's default network, not a scan network: Docker could not create one "
+                "(is Swarm active?)."
+            )
+        try:
+            from_container = network.probe_from_container(
+                list(urls.values()), network=scan_network
+            )
+        except network.ContainerProbeError as e:
+            from_container = None
+            probe_error = str(e)
+    if from_container is None:
         fix = (
             f"Fix Docker first if the Docker check failed, then check that this machine can pull "
             f"{network.PROBE_IMAGE} from Docker Hub."
@@ -169,7 +181,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             name=NAME,
             status=check.Status.WARNING,
             summary="could not start a test container",
-            details=details + [str(e)],
+            details=details + [probe_error],
             fix=fix,
         )
 
