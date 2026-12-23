@@ -325,9 +325,11 @@ def check_endpoint(name: str, url: str) -> EndpointResult:
 
 
 def _run_checks(
-    pending: queue.SimpleQueue[PendingCheck], ended: threading.Event
+    pending: queue.SimpleQueue[PendingCheck],
+    ended: threading.Event,
+    stopped: threading.Event,
 ) -> None:
-    while ended.is_set() is False:
+    while ended.is_set() is False and stopped.is_set() is False:
         try:
             future, check = pending.get_nowait()
         except queue.Empty:
@@ -400,7 +402,7 @@ def run_reachability(
     for _ in range(min(MAX_CONCURRENT_CHECKS, pending.qsize())):
         threading.Thread(
             target=_run_checks,
-            args=(pending, ended),
+            args=(pending, ended, stopped),
             daemon=True,
         ).start()
     _wait(

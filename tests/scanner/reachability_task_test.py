@@ -516,6 +516,29 @@ def testRunReachability_whenTheScannerStops_returnsWhatIsCheckedAndTellsTheRest(
     ]
 
 
+def testRunReachability_whenTheScannerStops_doesNotStartTheQueuedChecks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    stopped = threading.Event()
+
+    def _check_target(target: str) -> dict[str, Any]:
+        stopped.set()
+        return {"target": target, "checks": [{"check": "dns", "ok": True}]}
+
+    mocker.patch.object(reachability_task, "MAX_CONCURRENT_CHECKS", 1)
+    check_target = mocker.patch.object(
+        reachability_task, "check_target", side_effect=_check_target
+    )
+
+    result = reachability_task.run_reachability(
+        platform_endpoints={}, targets=["first", "queued"], stopped=stopped
+    )
+
+    check_target.assert_called_once_with("first")
+    [queued_check] = result["targets"][1]["checks"]
+    assert queued_check["error"] == "Not checked: the scanner stopped."
+
+
 def testRunReachability_whenACheckRaises_doesNotStartTheQueuedChecks(
     mocker: plugin.MockerFixture,
 ) -> None:
