@@ -82,6 +82,11 @@ def testCheckScanner_whenScannerNotRunning_returnsWarningWithServiceFix(
         result.summary
         == "oxo 2.31.0 installed here, scanner abc-123 not running on this machine"
     )
+    assert result.fix is not None
+    assert (
+        "https://docs.ostorlab.co/onprem_scanner/#keep-the-scanner-running"
+        in result.fix
+    )
     assert result.fix is not None and "service" in result.fix
 
 
