@@ -32,8 +32,15 @@ _CURL_ERRORS = {
 }
 _PROBE_SCRIPT = (
     'for url in "$@"; do '
-    'curl -k -s -o /dev/null --connect-timeout {timeout} --max-time {max_time} "$url"; '
-    'echo "$? $url"; '
+    'case "$url" in '
+    # A TCP service: nc tells whether the port answers, curl's telnet gives the reason when it does not.
+    'tcp://*) address="${{url#tcp://}}"; '
+    'if nc -z -w {timeout} "${{address%:*}}" "${{address##*:}}" 2>/dev/null; then code=0; else '
+    'curl -s -o /dev/null --connect-timeout {timeout} --max-time {timeout} "telnet://$address" </dev/null; '
+    "code=$?; [ $code -eq 0 ] && code=7; fi ;; "
+    '*) curl -k -s -o /dev/null --connect-timeout {timeout} --max-time {max_time} "$url"; code=$? ;; '
+    "esac; "
+    'echo "$code $url"; '
     "done"
 )
 
