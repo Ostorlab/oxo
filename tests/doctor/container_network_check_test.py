@@ -762,3 +762,33 @@ def testCheckContainerNetwork_whenOnlyOneNameDoesNotResolve_tellsToGiveDockerADn
         result.fix or ""
     )
     assert "firewall" not in (result.fix or "")
+
+
+def testBuildOverlapFixes_withEachKindOfNetwork_givesEachItsOwnFix() -> None:
+    fixes = container_network_check._build_overlap_fixes(
+        [
+            "Docker network bridge (172.17.0.0/16) overlaps 172.17.0.0/16",
+            "Docker network office-lan (192.168.0.0/24) overlaps 192.168.0.0/24",
+        ],
+        [
+            "A new scan network gets 10.0.1.0/24, which overlaps 10.0.1.0/24",
+            "Swarm network my-overlay (10.0.2.0/24) overlaps 10.0.2.0/24",
+        ],
+    )
+
+    assert fixes[0].startswith("Move Docker's default bridge off your network (bip")
+    assert fixes[1].startswith("Remove office-lan (docker network rm)")
+    assert "docker swarm leave --force removes every running service" in fixes[2]
+    assert fixes[3].startswith("Remove my-overlay (docker network rm)")
+    assert (
+        fixes[4] == "Otherwise scans cannot reach the hosts in the overlapping range."
+    )
+
+
+def testBuildOverlapFixes_withOnlyASwarmOverlay_doesNotSuggestLeavingTheSwarm() -> None:
+    fixes = container_network_check._build_overlap_fixes(
+        [], ["Swarm network my-overlay (10.0.2.0/24) overlaps 10.0.2.0/24"]
+    )
+
+    assert all("swarm leave" not in fix for fix in fixes)
+    assert fixes[0].startswith("Remove my-overlay (docker network rm)")
