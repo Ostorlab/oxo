@@ -444,7 +444,7 @@ def testCheckContainerNetwork_always_probesFromAScanNetwork(
 
     container_network_check.check_container_network(check.Context())
 
-    probe = container_network_check.network.probe_from_container
+    probe = network.probe_from_container
     assert probe.call_args.kwargs["network"] == SCAN_NETWORK
 
 
