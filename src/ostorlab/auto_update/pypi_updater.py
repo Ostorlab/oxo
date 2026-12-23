@@ -104,7 +104,7 @@ class PypiUpdater:
             target_version: The oxo version to install.
 
         Returns:
-            True if the version is installed, False otherwise.
+            True if the version or a newer one is installed, False otherwise.
         """
         command = self._get_install_command(target_version=target_version)
         if command is None:
@@ -130,9 +130,15 @@ class PypiUpdater:
             return False
 
         installed_version = self._get_installed_version()
-        if installed_version != target_version:
+        if installed_version is None or (
+            installed_version != target_version
+            and self._is_newer_version(
+                latest_version=installed_version, installed_version=target_version
+            )
+            is False
+        ):
             logger.error(
-                "%s succeeded but oxo %s is still the installed version, expected %s.",
+                "%s succeeded but oxo %s is the installed version, expected %s or newer.",
                 self._package_installer.value,
                 installed_version,
                 target_version,
@@ -161,7 +167,7 @@ class PypiUpdater:
         os.execv(sys.executable, [sys.executable, *sys.argv])
 
     def _get_install_command(self, target_version: str) -> list[str] | None:
-        """Return the command installing the given oxo version."""
+        """Return the command installing the given oxo version, or the latest one for pipx and uv tool."""
         if self._package_installer == PackageInstaller.PIP:
             return [
                 sys.executable,

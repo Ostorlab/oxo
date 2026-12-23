@@ -40,20 +40,24 @@ def _set_loggers_level(level: int) -> None:
 def _update_docker_image() -> None:
     """Pull the latest image of the official ostorlab/oxo Docker image tag."""
     try:
-        updater = docker_updater.DockerUpdater(docker_client=docker.from_env())
+        docker_client = docker.from_env()
     except docker_errors.DockerException:
         console.warning(
             text="The Docker socket is not available in the oxo container, auto update is skipped."
         )
         return
-    if updater.can_update_current_container() is False:
-        console.warning(
-            text="The oxo container cannot be updated, auto update is skipped."
-        )
-        return
-    # Only pull: running the command on the new image needs a new container, detached from the user's `docker run`.
-    if updater.pull_latest_image() is True:
-        console.success(text="Pulled the latest oxo image, the next run uses it.")
+    try:
+        updater = docker_updater.DockerUpdater(docker_client=docker_client)
+        if updater.can_update_current_container() is False:
+            console.warning(
+                text="The oxo container cannot be updated, auto update is skipped."
+            )
+            return
+        # Only pull: running the command on the new image needs a new container, detached from the user's `docker run`.
+        if updater.pull_latest_image() is True:
+            console.success(text="Pulled the latest oxo image, the next run uses it.")
+    finally:
+        docker_client.close()
 
 
 def _update_pypi_package(package_installer: pypi_updater.PackageInstaller) -> None:

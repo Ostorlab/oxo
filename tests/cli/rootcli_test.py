@@ -149,7 +149,7 @@ def testRootCli_whenAutoUpdateRunsInTheOfficialDockerImage_pullsTheLatestImageIn
     mocker.patch.object(
         docker_updater, "is_running_in_docker_container", return_value=True
     )
-    mocker.patch("ostorlab.cli.rootcli.docker.from_env")
+    from_env_mock = mocker.patch("ostorlab.cli.rootcli.docker.from_env")
     current_container = mocker.MagicMock()
     current_container.labels = {}
     mocker.patch.object(
@@ -173,6 +173,7 @@ def testRootCli_whenAutoUpdateRunsInTheOfficialDockerImage_pullsTheLatestImageIn
     assert result.exit_code == 0, result.output
     assert "Pulled the latest oxo image" in result.output
     pull_mock.assert_called_once_with()
+    from_env_mock.return_value.close.assert_called_once_with()
     get_update_mock.assert_not_called()
     restart_mock.assert_not_called()
 
@@ -184,7 +185,7 @@ def testRootCli_whenAutoUpdateRunsInADockerComposeProject_skipsThePull(
     mocker.patch.object(
         docker_updater, "is_running_in_docker_container", return_value=True
     )
-    mocker.patch("ostorlab.cli.rootcli.docker.from_env")
+    from_env_mock = mocker.patch("ostorlab.cli.rootcli.docker.from_env")
     current_container = mocker.MagicMock()
     current_container.labels = {"com.docker.compose.project": "oxo"}
     mocker.patch.object(
@@ -202,6 +203,7 @@ def testRootCli_whenAutoUpdateRunsInADockerComposeProject_skipsThePull(
     assert result.exit_code == 0, result.output
     assert "cannot be updated, auto update is skipped" in result.output
     pull_mock.assert_not_called()
+    from_env_mock.return_value.close.assert_called_once_with()
 
 
 def testRootCli_whenAutoUpdateRunsInTheImageWithoutTheDockerSocket_skipsTheUpdateAndRunsTheCommand(

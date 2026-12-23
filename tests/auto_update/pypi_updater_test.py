@@ -628,6 +628,27 @@ def testInstallVersion_whenPipSucceedsButVersionIsUnchanged_returnsFalse(
     assert installed is False
 
 
+def testInstallVersion_whenTheToolInstallsANewerVersion_returnsTrue(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.27.0"
+    )
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.shutil.which", return_value="/usr/bin/pipx"
+    )
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
+        return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
+    )
+
+    installed = pypi_updater.PypiUpdater(
+        package_installer=pypi_updater.PackageInstaller.PIPX
+    ).install_version(target_version="2.26.0")
+
+    assert installed is True
+
+
 def testRestart_always_reExecutesTheSameCommandWithTheSameInterpreter(
     mocker: plugin.MockerFixture,
 ) -> None:
