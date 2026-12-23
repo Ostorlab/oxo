@@ -30,7 +30,7 @@ _PROXY_VARIABLES = (
 )
 
 
-def _host_routes() -> list[ipaddress.IPv4Network]:
+def _read_host_routes() -> list[ipaddress.IPv4Network]:
     """Networks the machine routes to, other than the default route and Docker's own networks. Linux only."""
     if sys.platform != "linux":
         return []
@@ -57,7 +57,7 @@ def _host_routes() -> list[ipaddress.IPv4Network]:
     return routes
 
 
-def _docker_subnets() -> dict[str, list[ipaddress.IPv4Network]]:
+def _list_docker_subnets() -> dict[str, list[ipaddress.IPv4Network]]:
     """IPv4 subnets of the Docker networks, by network name. A network can have several."""
     subnets: dict[str, list[ipaddress.IPv4Network]] = {}
     try:
@@ -78,7 +78,7 @@ def _docker_subnets() -> dict[str, list[ipaddress.IPv4Network]]:
     return subnets
 
 
-def _in_container() -> bool:
+def _is_in_container() -> bool:
     """Whether the doctor runs in a container, e.g. the oxo image: its routes are the container's, not the machine's."""
     return (
         os.environ.get(auto_updater.OFFICIAL_DOCKER_IMAGE_ENVIRONMENT_VARIABLE)
@@ -87,11 +87,11 @@ def _in_container() -> bool:
     )
 
 
-def _overlaps() -> list[str]:
+def _find_overlaps() -> list[str]:
     """Docker networks that use the same addresses as a network the machine reaches."""
-    routes = _host_routes()
+    routes = _read_host_routes()
     overlaps = []
-    for name, subnets in _docker_subnets().items():
+    for name, subnets in _list_docker_subnets().items():
         for subnet in subnets:
             for route in routes:
                 if subnet.overlaps(route) is True:
@@ -101,7 +101,7 @@ def _overlaps() -> list[str]:
     return overlaps
 
 
-def _target_url(target: str) -> str | None:
+def _parse_target_url(target: str) -> str | None:
     """The target as a URL, https when no scheme is given. None when it has no host or a malformed one."""
     url = target if "://" in target else f"https://{target}"
     try:
@@ -115,7 +115,7 @@ def _target_url(target: str) -> str | None:
     return url
 
 
-def _host_proxy() -> str | None:
+def _find_host_proxy() -> str | None:
     """The first proxy variable set on this machine, None without one."""
     return next(
         (name for name in _PROXY_VARIABLES if len(os.environ.get(name, "")) > 0), None
@@ -128,7 +128,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     invalid_targets = []
     target_urls = []
     for target in context.targets:
-        target_url = _target_url(target)
+        target_url = _parse_target_url(target)
         if target_url is None:
             invalid_targets.append(target)
             details.append(f"✗ Target {target}: not a URL")
@@ -140,7 +140,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         if url not in urls.values():
             urls[f"Target {url}"] = url
     probe_error = ""
-    with network.scan_network() as scan_network:
+    with network.create_scan_network() as scan_network:
         on_default_network = scan_network is None
         if on_default_network is True:
             details.append(
@@ -203,7 +203,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             )
 
     overlaps_skipped = None
-    if _in_container() is True:
+    if _is_in_container() is True:
         overlaps_skipped = (
             "the doctor runs in a container and sees only the container's routes"
         )
@@ -215,7 +215,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             f"Overlaps with the machine's networks not checked: {overlaps_skipped}."
         )
     else:
-        overlaps = _overlaps()
+        overlaps = _find_overlaps()
         details.extend(overlaps)
 
     fixes = []
@@ -225,7 +225,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             f"{', '.join(blocked_for_containers)}. Allow traffic from the Docker networks "
             "(docker network inspect) like the machine's own."
         )
-        proxy = _host_proxy()
+        proxy = _find_host_proxy()
         if proxy is not None:
             fixes.append(
                 f"{proxy} is set on this machine, the scan containers do not use it: if this machine reaches "
