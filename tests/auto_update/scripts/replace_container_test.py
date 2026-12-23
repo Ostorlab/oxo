@@ -122,6 +122,85 @@ def testReplaceContainer_whenNewContainerDoesNotRun_restoresTheOldOne(
     old_container.remove.assert_not_called()
 
 
+def testReplaceContainer_whenNewContainerFailsToStart_removesItAndRestoresTheOldOne(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.time.sleep")
+    docker_client = mocker.MagicMock()
+    docker_client.images.get.return_value.attrs = {"Config": {}}
+    old_container = mocker.MagicMock()
+    old_container.id = CONTAINER_ID
+    old_container.name = "oxo-scanner"
+    old_container.attrs = {
+        "Image": "sha256:old",
+        "Config": {"Image": "ostorlab/oxo:latest"},
+        "HostConfig": {"NetworkMode": "default"},
+        "NetworkSettings": {"Networks": {"bridge": {"Aliases": None}}},
+    }
+    new_container = mocker.MagicMock()
+    new_container.start.side_effect = docker_errors.APIError(
+        "port is already allocated"
+    )
+    docker_client.containers.get.side_effect = [old_container, new_container]
+    docker_client.api.create_container.return_value = {"Id": "new-id"}
+    calls = mocker.MagicMock()
+    calls.attach_mock(docker_client.api.remove_container, "remove_container")
+    calls.attach_mock(old_container.rename, "rename")
+
+    replaced = replace_container.ContainerReplacer(
+        docker_client=docker_client
+    ).replace_container(container_id=CONTAINER_ID)
+
+    assert replaced is False
+    docker_client.api.remove_container.assert_called_once_with(
+        container="new-id", force=True
+    )
+    assert [call[0] for call in calls.mock_calls] == [
+        "rename",
+        "remove_container",
+        "rename",
+    ]
+    assert old_container.rename.call_args_list == [
+        mocker.call(name="oxo-scanner-replaced"),
+        mocker.call(name="oxo-scanner"),
+    ]
+    old_container.start.assert_called_once()
+
+
+def testReplaceContainer_whenNewContainerIsAutoRemovedAfterExiting_restoresTheOldOne(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.time.sleep")
+    docker_client = mocker.MagicMock()
+    docker_client.images.get.return_value.attrs = {"Config": {}}
+    old_container = mocker.MagicMock()
+    old_container.id = CONTAINER_ID
+    old_container.name = "oxo-scanner"
+    old_container.attrs = {
+        "Image": "sha256:old",
+        "Config": {"Image": "ostorlab/oxo:latest"},
+        "HostConfig": {"NetworkMode": "default", "AutoRemove": True},
+        "NetworkSettings": {"Networks": {"bridge": {"Aliases": None}}},
+    }
+    new_container = mocker.MagicMock()
+    new_container.reload.side_effect = docker_errors.NotFound("No such container")
+    new_container.remove.side_effect = docker_errors.NotFound("No such container")
+    docker_client.containers.get.side_effect = [old_container, new_container]
+    docker_client.api.create_container.return_value = {"Id": "new-id"}
+
+    replaced = replace_container.ContainerReplacer(
+        docker_client=docker_client
+    ).replace_container(container_id=CONTAINER_ID)
+
+    assert replaced is False
+    assert old_container.rename.call_args_list == [
+        mocker.call(name="oxo-scanner-replaced"),
+        mocker.call(name="oxo-scanner"),
+    ]
+    old_container.start.assert_called_once()
+    old_container.remove.assert_not_called()
+
+
 def testReplaceContainer_whenOldContainerWasRemovedOnStop_recreatesItOnTheOldImage(
     mocker: plugin.MockerFixture,
 ) -> None:

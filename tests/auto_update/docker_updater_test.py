@@ -356,6 +356,34 @@ def testUpdateCurrentContainer_whenSwarmServiceTagHasANewDigest_updatesTheServic
     docker_client.containers.run.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "service_image", ["ostorlab/oxo@sha256:old", "localhost:5000/oxo@sha256:old"]
+)
+def testUpdateCurrentContainer_whenSwarmServiceImageIsPinnedToADigest_doesNotUpdateTheService(
+    mocker: plugin.MockerFixture, service_image: str
+) -> None:
+    docker_client = mocker.MagicMock()
+    container = mocker.MagicMock()
+    container.labels = {"com.docker.swarm.service.id": "service-id"}
+    docker_client.services.get.return_value.attrs = {
+        "Spec": {"TaskTemplate": {"ContainerSpec": {"Image": service_image}}}
+    }
+    mocker.patch.object(
+        docker_updater.DockerUpdater,
+        "current_container",
+        new_callable=mocker.PropertyMock,
+        return_value=container,
+    )
+
+    updated = docker_updater.DockerUpdater(
+        docker_client=docker_client
+    ).update_current_container()
+
+    assert updated is False
+    docker_client.api.inspect_distribution.assert_not_called()
+    docker_client.api.update_service.assert_not_called()
+
+
 def testUpdateCurrentContainer_whenSwarmServiceRunsTheLatestDigest_doesNotUpdateTheService(
     mocker: plugin.MockerFixture,
 ) -> None:

@@ -33,6 +33,7 @@ PIPX = "pipx"
 UV = "uv"
 
 
+@enum.unique
 class PackageInstaller(enum.Enum):
     """Tool that installed the ostorlab package (oxo tool) from PyPI."""
 

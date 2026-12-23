@@ -86,7 +86,7 @@ class DockerUpdater:
         """Update the container running oxo to the latest image of its tag.
 
         Returns:
-            True if the update was started, False otherwise.
+            True if the Swarm service was updated, False otherwise.
         """
         container = self.current_container
         if container is None:
@@ -144,10 +144,12 @@ class DockerUpdater:
             )(service_id=service_id)
             task_template = service.attrs["Spec"]["TaskTemplate"]
             current_image = task_template["ContainerSpec"]["Image"]
-            tagged_reference = self._get_tagged_reference(
-                image_reference=current_image.split("@", 1)[0]
-            )
-            if tagged_reference is None:
+            image_name = current_image.split("@", 1)[0]
+            _, explicit_tag = docker_utils.parse_repository_tag(repo_name=image_name)
+            tagged_reference = self._get_tagged_reference(image_reference=image_name)
+            if tagged_reference is None or (
+                "@" in current_image and explicit_tag is None
+            ):
                 logger.info("The oxo service image is pinned, skipping the update.")
                 return False
             repository, tag = tagged_reference

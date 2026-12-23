@@ -65,13 +65,20 @@ class ContainerReplacer:
             return False
 
         time.sleep(NEW_CONTAINER_START_DELAY.total_seconds())
-        new_container.reload()
-        if new_container.status != "running":
+        try:
+            new_container.reload()
+            new_container_status = str(new_container.status)
+        except docker_errors.NotFound:
+            new_container_status = "removed"
+        if new_container_status != "running":
             logger.error(
                 "The new container is %s, restoring the previous one.",
-                new_container.status,
+                new_container_status,
             )
-            new_container.remove(force=True)
+            try:
+                new_container.remove(force=True)
+            except docker_errors.NotFound:
+                logger.debug("The new container was already removed.")
             self._restore_container(
                 old_container=old_container,
                 old_image_id=old_image_id,
@@ -190,18 +197,29 @@ class ContainerReplacer:
             **create_arguments,
         )
         container_id = response["Id"]
-        for network_name, endpoint in networks.items():
-            if network_name == primary_network:
-                continue
-            self._docker_client.api.connect_container_to_network(
-                container=container_id,
-                net_id=network_name,
-                aliases=endpoint["aliases"] or None,
-                ipv4_address=endpoint["ipv4_address"],
-                ipv6_address=endpoint["ipv6_address"],
+        try:
+            for network_name, endpoint in networks.items():
+                if network_name == primary_network:
+                    continue
+                self._docker_client.api.connect_container_to_network(
+                    container=container_id,
+                    net_id=network_name,
+                    aliases=endpoint["aliases"] or None,
+                    ipv4_address=endpoint["ipv4_address"],
+                    ipv6_address=endpoint["ipv6_address"],
+                )
+            new_container = self._docker_client.containers.get(
+                container_id=container_id
             )
-        new_container = self._docker_client.containers.get(container_id=container_id)
-        new_container.start()
+            new_container.start()
+        except docker_errors.DockerException:
+            try:
+                self._docker_client.api.remove_container(
+                    container=container_id, force=True
+                )
+            except docker_errors.DockerException:
+                logger.exception("Could not remove the container %s.", container_id)
+            raise
         return new_container
 
     def _restore_container(
