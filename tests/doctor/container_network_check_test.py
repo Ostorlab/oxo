@@ -149,6 +149,7 @@ def testCheckContainerNetwork_whenOnlyADockerNetworkOverlaps_returnsWarning(
 def testCheckContainerNetwork_whenTestContainerCannotRun_returnsWarning(
     mocker: plugin.MockerFixture,
 ) -> None:
+    _mock_probes(mocker)
     mocker.patch(
         f"{_MODULE}.network.probe_from_container",
         side_effect=network.ContainerProbeError("pull access denied"),
@@ -405,6 +406,7 @@ def testCheckContainerNetwork_whenTwoUnreachableTargetsShareAHost_namesItOnceInT
 def testCheckContainerNetwork_whenTestContainerCannotRunWithAMalformedTarget_reportsBoth(
     mocker: plugin.MockerFixture,
 ) -> None:
+    _mock_probes(mocker)
     mocker.patch(
         f"{_MODULE}.network.probe_from_container",
         side_effect=network.ContainerProbeError("pull access denied"),
@@ -826,3 +828,18 @@ def testCheckContainerNetwork_withDockerHubFromThePlatformList_leavesItToTheMach
 
     assert probe.call_args_list[0].args[0] == ["https://api.ostorlab.co:443/"]
     assert result.summary == "1 address reachable from containers"
+
+
+def testCheckContainerNetwork_whenRunInAContainerAndAnApiIsBlocked_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    api = authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+    _mock_probes(mocker, container_blocked={api})
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=True)
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "Open access from the scan containers to api.ostorlab.co:443." in (
+        result.fix or ""
+    )

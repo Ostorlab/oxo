@@ -312,8 +312,9 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             container_result.error if container_result is not None else "no answer"
         )
         if in_container is True:
-            # The doctor's own probe would also come from a container: this machine cannot be compared.
-            if url in target_urls and network.host_port(url) not in unreachable_targets:
+            # The doctor's own probe would also come from a container: this machine cannot be compared, and the
+            # Ostorlab services check does not run on the scan network either. Report every failure here.
+            if network.host_port(url) not in unreachable_targets:
                 unreachable_targets.append(network.host_port(url))
             details.append(
                 f"✗ {name}: not reachable from a container ({container_error})"
