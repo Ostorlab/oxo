@@ -4,6 +4,7 @@ import logging
 from collections.abc import Sequence
 
 from ostorlab.doctor import check
+from ostorlab.doctor import container_network_check
 from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import host_size_check
@@ -16,6 +17,7 @@ DEFAULT_CHECKS: list[check.Check] = [
     disk_check.check_disk,
     host_size_check.check_host_size,
     ostorlab_services_check.check_ostorlab_services,
+    container_network_check.check_container_network,
 ]
 
 

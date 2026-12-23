@@ -159,3 +159,36 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
     assert result.reachable is False
     assert result.error == "connection refused"
     assert result.tls_intercepted is False
+
+
+def testCreateScanNetwork_whenSwarmIsActive_createsAnAttachableOverlayAndRemovesIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    client = mock.MagicMock()
+    mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
+
+    with network.create_scan_network() as name:
+        created = client.networks.create.call_args
+
+    assert name is not None and name.startswith("ostorlab_doctor_")
+    assert created.kwargs["name"] == name
+    assert created.kwargs["driver"] == "overlay"
+    assert created.kwargs["attachable"] is True
+    client.networks.get.assert_called_once_with(name)
+    client.networks.get.return_value.remove.assert_called_once()
+
+
+def testCreateScanNetwork_whenSwarmIsNotActive_yieldsNone(
+    mocker: plugin.MockerFixture,
+) -> None:
+    client = mock.MagicMock()
+    client.networks.create.side_effect = errors.APIError(
+        "This node is not a swarm manager."
+    )
+    mocker.patch("ostorlab.doctor.network.docker.from_env", return_value=client)
+
+    with network.create_scan_network() as name:
+        pass
+
+    assert name is None
+    client.networks.get.assert_not_called()
