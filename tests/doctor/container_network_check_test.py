@@ -633,7 +633,7 @@ def testCheckContainerNetwork_whenAnAddressFailsOnceThenAnswers_reportsItReachab
     assert result.summary == "2 addresses reachable from containers"
 
 
-def testCheckContainerNetwork_whenDockerCannotResolveAName_tellsToGiveDockerADnsServer(
+def testCheckContainerNetwork_whenNoNameResolvesFromContainers_pointsAtTheFirewallAndTheDns(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
@@ -658,9 +658,9 @@ def testCheckContainerNetwork_whenDockerCannotResolveAName_tellsToGiveDockerADns
     )
 
     assert result.status == check.Status.ERROR
-    assert "give Docker a DNS server that knows these names" in (result.fix or "")
+    assert "Containers cannot resolve any name" in (result.fix or "")
+    assert "a firewall rule may block their DNS traffic" in (result.fix or "")
     assert "intranet.example.com:443" in (result.fix or "")
-    assert "A firewall rule" not in (result.fix or "")
 
 
 def testCheckContainerNetwork_whenRunInAContainer_doesNotCompareWithTheMachine(
@@ -729,3 +729,36 @@ def testCheckContainerNetwork_whenRunInAContainerAndAnApiIsBlocked_returnsWarnin
     assert "Open access from the scan containers to api.ostorlab.co:443." in (
         result.fix or ""
     )
+
+
+def testCheckContainerNetwork_whenOnlyOneNameDoesNotResolve_tellsToGiveDockerADnsServer(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_container",
+        side_effect=lambda urls, **kwargs: {
+            url: network.ProbeResult(
+                url=url,
+                reachable=url != TARGET,
+                error="the name does not resolve" if url == TARGET else None,
+            )
+            for url in urls
+        },
+    )
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(url=url, reachable=True),
+    )
+    mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.status == check.Status.ERROR
+    assert "Docker cannot resolve intranet.example.com:443 while this machine can" in (
+        result.fix or ""
+    )
+    assert "firewall" not in (result.fix or "")
