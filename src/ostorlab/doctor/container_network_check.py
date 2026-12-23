@@ -20,11 +20,15 @@ ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
 _DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx-")
 # Docker pulls images from the machine, not from a container: Docker Hub is tested by the Ostorlab services check.
-_MACHINE_ONLY_URLS = (
-    ostorlab_services_check.DOCKER_HUB_REGISTRY_URL,
-    ostorlab_services_check.DOCKER_HUB_AUTH_URL,
-    ostorlab_services_check.DOCKER_HUB_DOWNLOADS_URL,
-)
+# Compared by host:port: the platform lists them as https://host:443/, not with these paths.
+_MACHINE_ONLY_ADDRESSES = {
+    network.host_port(url)
+    for url in (
+        ostorlab_services_check.DOCKER_HUB_REGISTRY_URL,
+        ostorlab_services_check.DOCKER_HUB_AUTH_URL,
+        ostorlab_services_check.DOCKER_HUB_DOWNLOADS_URL,
+    )
+}
 # Swarm's routing mesh: agents only join it when they publish a port, scans do not.
 _INGRESS_NETWORK = "ingress"
 _NAME_NOT_RESOLVED = "the name does not resolve"
@@ -212,7 +216,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     urls = {
         name: url
         for name, url in ostorlab_services_check.endpoints(context).items()
-        if url not in _MACHINE_ONLY_URLS
+        if network.host_port(url) not in _MACHINE_ONLY_ADDRESSES
     }
     for url in target_urls:
         # A target that is also an Ostorlab endpoint is probed and reported once.
