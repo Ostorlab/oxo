@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import os
 import ssl
 import urllib.parse
 import uuid
@@ -12,6 +13,7 @@ import httpx
 from docker import errors
 from requests import exceptions as requests_exceptions
 
+from ostorlab import auto_updater
 from ostorlab import exceptions
 
 PROBE_TIMEOUT_SECONDS = 10
@@ -182,3 +184,12 @@ def probe_from_container(
             f"the test container gave no result for {', '.join(missing)}: {output.strip()}"
         )
     return results
+
+
+def is_in_container() -> bool:
+    """Whether the doctor runs in a container, e.g. the oxo image: it sees the routes and processes of the container, not the machine's."""
+    return (
+        os.environ.get(auto_updater.OFFICIAL_DOCKER_IMAGE_ENVIRONMENT_VARIABLE)
+        == "true"
+        or os.path.exists("/.dockerenv") is True
+    )

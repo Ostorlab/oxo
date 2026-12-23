@@ -60,7 +60,7 @@ def _mock_probes(
     )
     mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
     mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     return container_probe
 
@@ -286,9 +286,9 @@ def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
 def testCheckContainerNetwork_whenRunInTheOxoImage_skipsTheOverlaps(
     mocker: plugin.MockerFixture,
 ) -> None:
-    in_container = container_network_check._is_in_container
+    in_container = network.is_in_container
     _mock_probes(mocker)
-    mocker.patch(f"{_MODULE}._is_in_container", new=in_container)
+    mocker.patch(f"{_MODULE}.network.is_in_container", new=in_container)
     mocker.patch.dict(f"{_MODULE}.os.environ", {"OXO_DOCKER_IMAGE": "true"})
     overlaps = mocker.patch(f"{_MODULE}._find_overlaps")
 
@@ -359,7 +359,7 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
         },
     )
     mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
     endpoint = "https://api.ostorlab.co/apis/graphql"
 
@@ -650,7 +650,7 @@ def testCheckContainerNetwork_whenNoNameResolvesFromContainers_pointsAtTheFirewa
         side_effect=lambda url: network.ProbeResult(url=url, reachable=True),
     )
     mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
 
     result = container_network_check.check_container_network(
@@ -667,7 +667,7 @@ def testCheckContainerNetwork_whenRunInAContainer_doesNotCompareWithTheMachine(
     mocker: plugin.MockerFixture,
 ) -> None:
     _mock_probes(mocker, container_blocked={TARGET})
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=True)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=True)
     host_probe = mocker.patch(f"{_MODULE}.network.probe_from_host")
 
     result = container_network_check.check_container_network(
@@ -703,7 +703,7 @@ def testCheckContainerNetwork_whenTestContainerCannotRunAndANetworkOverlaps_stil
             [],
         ),
     )
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
 
     result = container_network_check.check_container_network(check.Context())
@@ -721,7 +721,7 @@ def testCheckContainerNetwork_whenRunInAContainerAndAnApiIsBlocked_returnsWarnin
 ) -> None:
     api = authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
     _mock_probes(mocker, container_blocked={api})
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=True)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=True)
 
     result = container_network_check.check_container_network(check.Context())
 
@@ -750,7 +750,7 @@ def testCheckContainerNetwork_whenOnlyOneNameDoesNotResolve_tellsToGiveDockerADn
         side_effect=lambda url: network.ProbeResult(url=url, reachable=True),
     )
     mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
-    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
 
     result = container_network_check.check_container_network(
