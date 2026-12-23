@@ -30,7 +30,6 @@ class ScannerAPIRunner(runner.APIRunner):
         proxy: str | None = None,
         verify: bool = True,
         endpoint: str | None = None,
-        timeout: float = runner.REQUEST_TIMEOUT,
     ) -> None:
         """Constructs all the necessary attributes for the object.
 
@@ -39,9 +38,8 @@ class ScannerAPIRunner(runner.APIRunner):
             proxy: The proxy through which a request is made. Defaults to None.
             verify: Whether to verify the TLS certificate. Defaults to True.
             endpoint: The Ostorlab scanner GraphQL endpoint. Defaults to the Ostorlab one.
-            timeout: Seconds to wait for each request. Defaults to REQUEST_TIMEOUT.
         """
-        super().__init__(proxy, verify, endpoint, timeout)
+        super().__init__(proxy, verify, endpoint)
         self._api_key = api_key
 
     @property
@@ -96,5 +94,5 @@ class ScannerAPIRunner(runner.APIRunner):
                 self.endpoint,
                 json=request.data,
                 headers=cast(dict[str, str], headers),
-                timeout=self._timeout,
+                timeout=runner.REQUEST_TIMEOUT,
             )
