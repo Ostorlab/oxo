@@ -1,8 +1,10 @@
 """Update the installed ostorlab package (oxo tool) to the latest version published on PyPI."""
 
+import enum
 import importlib
 import logging
 import os
+import shutil
 import subprocess
 import sys
 from importlib import metadata
@@ -21,19 +23,60 @@ logger = logging.getLogger(__name__)
 PACKAGE_NAME = "ostorlab"
 PYPI_PACKAGE_URL = f"https://pypi.org/pypi/{PACKAGE_NAME}/json"
 PYPI_REQUEST_TIMEOUT_SECONDS = 20.0
-PIP_INSTALL_TIMEOUT_SECONDS = 600
-OFFICIAL_DOCKER_IMAGE_ENVIRONMENT_VARIABLE = "OXO_DOCKER_IMAGE"
+INSTALL_TIMEOUT_SECONDS = 600
+DIRECT_URL_FILE = "direct_url.json"
+INSTALLER_FILE = "INSTALLER"
+PIPX_METADATA_FILE = "pipx_metadata.json"
+UV_TOOL_RECEIPT_FILE = "uv-receipt.toml"
+PIP = "pip"
+PIPX = "pipx"
+UV = "uv"
 
 
-class AutoUpdater:
+@enum.unique
+class PackageInstaller(enum.Enum):
+    """Tool that installed the ostorlab package (oxo tool) from PyPI."""
+
+    PIP = "pip"
+    PIPX = "pipx"
+    UV_PIP = "uv pip"
+    UV_TOOL = "uv tool"
+
+
+def get_package_installer() -> PackageInstaller | None:
+    """Return the tool that installed the ostorlab package (oxo tool) from PyPI."""
+    try:
+        distribution = metadata.distribution(distribution_name=PACKAGE_NAME)
+    except metadata.PackageNotFoundError:
+        logger.debug("oxo package metadata not found.")
+        return None
+    if distribution.read_text(filename=DIRECT_URL_FILE) is not None:
+        logger.debug("oxo is installed from a local path or a URL, not from PyPI.")
+        return None
+    installer = (distribution.read_text(filename=INSTALLER_FILE) or "").strip()
+    in_pipx_environment = os.path.exists(os.path.join(sys.prefix, PIPX_METADATA_FILE))
+    in_uv_tool_environment = os.path.exists(
+        os.path.join(sys.prefix, UV_TOOL_RECEIPT_FILE)
+    )
+    in_tool_environment = in_pipx_environment is True or in_uv_tool_environment is True
+    if installer == PIP and in_tool_environment is False:
+        return PackageInstaller.PIP
+    if in_pipx_environment is True:
+        return PackageInstaller.PIPX
+    if installer == UV and in_tool_environment is False:
+        return PackageInstaller.UV_PIP
+    if in_uv_tool_environment is True:
+        return PackageInstaller.UV_TOOL
+    logger.debug("oxo is installed by %r, which is not supported.", installer)
+    return None
+
+
+class PypiUpdater:
     """Update the installed ostorlab package (oxo tool) to the latest version published on PyPI."""
 
-    def __init__(self) -> None:
+    def __init__(self, package_installer: PackageInstaller) -> None:
+        self._package_installer = package_installer
         self._python_version = self._get_python_version()
-
-    def is_running_in_official_docker_image(self) -> bool:
-        """Whether oxo runs in the official ostorlab/oxo Docker image"""
-        return os.environ.get(OFFICIAL_DOCKER_IMAGE_ENVIRONMENT_VARIABLE) == "true"
 
     def get_available_update(self) -> str | None:
         """Return the latest ostorlab version (oxo tool) on PyPI when it is newer than the installed one, None otherwise."""
@@ -55,33 +98,27 @@ class AutoUpdater:
         return latest_version
 
     def install_version(self, target_version: str) -> bool:
-        """Install the given oxo version with pip in the running interpreter, keeping the installed extras.
-
-        The extras are passed to pip so dependencies a new version adds to them are installed too.
+        """Install the given oxo version in the running interpreter, keeping the installed extras.
 
         Args:
             target_version: The oxo version to install.
 
         Returns:
-            True if pip installed the version, and it is now the installed one, False otherwise.
+            True if the version or a newer one is installed, False otherwise.
         """
-        command = [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--upgrade",
-            self._build_package_specifier(
-                target_version=target_version, extras=self._get_installed_extras()
-            ),
-        ]
+        command = self._get_install_command(target_version=target_version)
+        if command is None:
+            return False
+        logger.info(
+            "Installing oxo %s with %s.", target_version, self._package_installer.value
+        )
         try:
             result = subprocess.run(
                 args=command,
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=PIP_INSTALL_TIMEOUT_SECONDS,
+                timeout=INSTALL_TIMEOUT_SECONDS,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             logger.error("Could not update oxo to %s: %s", target_version, e)
@@ -93,19 +130,86 @@ class AutoUpdater:
             return False
 
         installed_version = self._get_installed_version()
-        if installed_version != target_version:
+        if installed_version is None or (
+            installed_version != target_version
+            and self._is_newer_version(
+                latest_version=installed_version, installed_version=target_version
+            )
+            is False
+        ):
             logger.error(
-                "pip succeeded but oxo %s is still the installed version, expected %s.",
+                "%s succeeded but oxo %s is the installed version, expected %s or newer.",
+                self._package_installer.value,
                 installed_version,
                 target_version,
             )
             return False
         return True
 
+    def update_and_restart(self) -> bool:
+        """Install the latest ostorlab version (oxo tool) on PyPI and restart the running command on it.
+
+        Returns:
+            False when there is no newer version or it could not be installed; the process is restarted otherwise.
+        """
+        latest_version = self.get_available_update()
+        if latest_version is None:
+            return False
+        logger.info("Updating oxo to %s.", latest_version)
+        if self.install_version(target_version=latest_version) is False:
+            return False
+        logger.info("oxo %s installed, restarting on it.", latest_version)
+        self.restart()
+
     def restart(self) -> NoReturn:
         """Replace the running process with a new one running the same command on the installed oxo version."""
         logging.shutdown()
         os.execv(sys.executable, [sys.executable, *sys.argv])
+
+    def _get_install_command(self, target_version: str) -> list[str] | None:
+        """Return the command installing the given oxo version, or the latest one for pipx and uv tool."""
+        if self._package_installer == PackageInstaller.PIP:
+            return [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--upgrade",
+                self._build_package_specifier(
+                    target_version=target_version, extras=self._get_installed_extras()
+                ),
+            ]
+        if self._package_installer == PackageInstaller.UV_PIP:
+            uv_path = self._get_executable_path(name=UV)
+            if uv_path is None:
+                return None
+            return [
+                uv_path,
+                "pip",
+                "install",
+                "--python",
+                sys.executable,
+                "--upgrade",
+                self._build_package_specifier(
+                    target_version=target_version, extras=self._get_installed_extras()
+                ),
+            ]
+        if self._package_installer == PackageInstaller.PIPX:
+            pipx_path = self._get_executable_path(name=PIPX)
+            if pipx_path is None:
+                return None
+            return [pipx_path, "upgrade", PACKAGE_NAME]
+        uv_path = self._get_executable_path(name=UV)
+        if uv_path is None:
+            return None
+        return [uv_path, "tool", "upgrade", PACKAGE_NAME]
+
+    def _get_executable_path(self, name: str) -> str | None:
+        """Return the path of the executable found in the PATH, None if it is not found."""
+        executable_path = shutil.which(name)
+        if executable_path is None:
+            logger.error("Could not update oxo: %s is not found in the PATH.", name)
+        return executable_path
 
     def _get_installed_version(self) -> str | None:
         """Return the installed oxo version, None if the package metadata is missing."""
@@ -248,7 +352,7 @@ class AutoUpdater:
         return sorted(installed_extras)
 
     def _build_package_specifier(self, target_version: str, extras: list[str]) -> str:
-        """Return the pip specifier installing the given oxo version with the given extras."""
+        """Return the requirement specifier installing the given oxo version with the given extras."""
         if len(extras) == 0:
             return f"{PACKAGE_NAME}=={target_version}"
         return f"{PACKAGE_NAME}[{','.join(extras)}]=={target_version}"

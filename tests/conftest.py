@@ -39,6 +39,8 @@ from ostorlab.assets import ios_store as ios_store_asset
 from ostorlab.assets import ipv4 as ipv4_asset
 from ostorlab.assets import ipv6 as ipv6_asset
 from ostorlab.assets import link as link_asset
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.runtimes import definitions as runtime_definitions
 from ostorlab.runtimes.local import scan_state
 from ostorlab.runtimes.local.models import models
@@ -1766,7 +1768,9 @@ def scan_run_cli_runner(mocker: plugin.MockerFixture) -> testing.CliRunner:
 @pytest.fixture
 def installed_version(mocker: plugin.MockerFixture) -> None:
     """Pin the installed ostorlab version (oxo tool)."""
-    mocker.patch("ostorlab.auto_updater.metadata.version", return_value="2.25.15")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.25.15"
+    )
 
 
 @pytest.fixture
@@ -1779,6 +1783,17 @@ def python_312(mocker: plugin.MockerFixture) -> None:
 
 
 @pytest.fixture
-def outside_official_docker_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Run as outside the official ostorlab/oxo Docker image, whatever host runs the tests."""
+def installed_with_pip(
+    monkeypatch: pytest.MonkeyPatch, mocker: plugin.MockerFixture
+) -> None:
+    """Run as a pip install from PyPI outside of Docker and of the official ostorlab/oxo image, whatever host runs
+    the tests."""
     monkeypatch.delenv("OXO_DOCKER_IMAGE", raising=False)
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=False
+    )
+    mocker.patch.object(
+        pypi_updater,
+        "get_package_installer",
+        return_value=pypi_updater.PackageInstaller.PIP,
+    )

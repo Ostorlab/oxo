@@ -5,9 +5,11 @@ from collections.abc import Iterator
 
 import pytest
 from click import testing as click_testing
+from docker import errors as docker_errors
 from pytest_mock import plugin
 
-from ostorlab import auto_updater
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.cli import rootcli
 
 OXO_LOGGER = "ostorlab.runtimes.local.runtime"
@@ -75,7 +77,7 @@ def testRootCli_whenAutoUpdateIsNotSet_doesNotUpdate(
     mocker: plugin.MockerFixture,
 ) -> None:
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update"
+        pypi_updater.PypiUpdater, "get_available_update"
     )
 
     result = click_testing.CliRunner().invoke(rootcli.rootcli, ["scan", "--help"])
@@ -85,15 +87,15 @@ def testRootCli_whenAutoUpdateIsNotSet_doesNotUpdate(
 
 
 def testRootCli_whenAutoUpdateFindsANewVersion_installsItAndRestartsTheCommand(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value="2.26.0"
+        pypi_updater.PypiUpdater, "get_available_update", return_value="2.26.0"
     )
     install_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "install_version", return_value=True
+        pypi_updater.PypiUpdater, "install_version", return_value=True
     )
-    restart_mock = mocker.patch.object(auto_updater.AutoUpdater, "restart")
+    restart_mock = mocker.patch.object(pypi_updater.PypiUpdater, "restart")
 
     result = click_testing.CliRunner().invoke(
         rootcli.rootcli, ["--auto-update", "scan", "--help"]
@@ -105,13 +107,13 @@ def testRootCli_whenAutoUpdateFindsANewVersion_installsItAndRestartsTheCommand(
 
 
 def testRootCli_whenAutoUpdateFindsNoNewVersion_runsTheCommandWithoutRestarting(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value=None
+        pypi_updater.PypiUpdater, "get_available_update", return_value=None
     )
-    install_mock = mocker.patch.object(auto_updater.AutoUpdater, "install_version")
-    restart_mock = mocker.patch.object(auto_updater.AutoUpdater, "restart")
+    install_mock = mocker.patch.object(pypi_updater.PypiUpdater, "install_version")
+    restart_mock = mocker.patch.object(pypi_updater.PypiUpdater, "restart")
 
     result = click_testing.CliRunner().invoke(
         rootcli.rootcli, ["--auto-update", "scan", "--help"]
@@ -123,13 +125,13 @@ def testRootCli_whenAutoUpdateFindsNoNewVersion_runsTheCommandWithoutRestarting(
 
 
 def testRootCli_whenAutoUpdateInstallFails_runsTheCommandWithoutRestarting(
-    mocker: plugin.MockerFixture, outside_official_docker_image: None
+    mocker: plugin.MockerFixture, installed_with_pip: None
 ) -> None:
     mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update", return_value="2.26.0"
+        pypi_updater.PypiUpdater, "get_available_update", return_value="2.26.0"
     )
-    mocker.patch.object(auto_updater.AutoUpdater, "install_version", return_value=False)
-    restart_mock = mocker.patch.object(auto_updater.AutoUpdater, "restart")
+    mocker.patch.object(pypi_updater.PypiUpdater, "install_version", return_value=False)
+    restart_mock = mocker.patch.object(pypi_updater.PypiUpdater, "restart")
 
     result = click_testing.CliRunner().invoke(
         rootcli.rootcli, ["--auto-update", "scan", "--help"]
@@ -140,24 +142,144 @@ def testRootCli_whenAutoUpdateInstallFails_runsTheCommandWithoutRestarting(
     restart_mock.assert_not_called()
 
 
-def testRootCli_whenAutoUpdateRunsInTheOfficialDockerImage_skipsTheUpdateAndRunsTheCommand(
-    mocker: plugin.MockerFixture,
+def testRootCli_whenAutoUpdateRunsInTheOfficialDockerImage_pullsTheLatestImageInsteadOfPip(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", "true")
     mocker.patch.object(
-        auto_updater.AutoUpdater,
-        "is_running_in_official_docker_image",
-        return_value=True,
+        docker_updater, "is_running_in_docker_container", return_value=True
+    )
+    from_env_mock = mocker.patch("ostorlab.cli.rootcli.docker.from_env")
+    current_container = mocker.MagicMock()
+    current_container.labels = {}
+    mocker.patch.object(
+        docker_updater.DockerUpdater,
+        "current_container",
+        new_callable=mocker.PropertyMock,
+        return_value=current_container,
+    )
+    pull_mock = mocker.patch.object(
+        docker_updater.DockerUpdater, "pull_latest_image", return_value=True
     )
     get_update_mock = mocker.patch.object(
-        auto_updater.AutoUpdater, "get_available_update"
+        pypi_updater.PypiUpdater, "get_available_update"
     )
-    restart_mock = mocker.patch.object(auto_updater.AutoUpdater, "restart")
+    restart_mock = mocker.patch.object(pypi_updater.PypiUpdater, "restart")
 
     result = click_testing.CliRunner().invoke(
         rootcli.rootcli, ["--auto-update", "scan", "--help"]
     )
 
     assert result.exit_code == 0, result.output
-    assert "auto update is skipped" in result.output
+    assert "Pulled the latest oxo image" in result.output
+    pull_mock.assert_called_once_with()
+    from_env_mock.return_value.close.assert_called_once_with()
     get_update_mock.assert_not_called()
     restart_mock.assert_not_called()
+
+
+def testRootCli_whenAutoUpdateRunsInADockerComposeProject_skipsThePull(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", "true")
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=True
+    )
+    from_env_mock = mocker.patch("ostorlab.cli.rootcli.docker.from_env")
+    current_container = mocker.MagicMock()
+    current_container.labels = {"com.docker.compose.project": "oxo"}
+    mocker.patch.object(
+        docker_updater.DockerUpdater,
+        "current_container",
+        new_callable=mocker.PropertyMock,
+        return_value=current_container,
+    )
+    pull_mock = mocker.patch.object(docker_updater.DockerUpdater, "pull_latest_image")
+
+    result = click_testing.CliRunner().invoke(
+        rootcli.rootcli, ["--auto-update", "scan", "--help"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "cannot be updated, auto update is skipped" in result.output
+    pull_mock.assert_not_called()
+    from_env_mock.return_value.close.assert_called_once_with()
+
+
+def testRootCli_whenAutoUpdateRunsInTheImageWithoutTheDockerSocket_skipsTheUpdateAndRunsTheCommand(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", "true")
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=True
+    )
+    mocker.patch(
+        "ostorlab.cli.rootcli.docker.from_env",
+        side_effect=docker_errors.DockerException("no socket"),
+    )
+    get_update_mock = mocker.patch.object(
+        pypi_updater.PypiUpdater, "get_available_update"
+    )
+
+    result = click_testing.CliRunner().invoke(
+        rootcli.rootcli, ["--auto-update", "scan", "--help"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Docker socket is not available" in result.output
+    get_update_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("image_variable", "in_docker_container"), [("true", False), ("false", True)]
+)
+def testRootCli_whenImageVariableDoesNotMatchTheDockerDetection_skipsTheUpdate(
+    mocker: plugin.MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    image_variable: str,
+    in_docker_container: bool,
+) -> None:
+    monkeypatch.setenv("OXO_DOCKER_IMAGE", image_variable)
+    mocker.patch.object(
+        docker_updater,
+        "is_running_in_docker_container",
+        return_value=in_docker_container,
+    )
+    from_env_mock = mocker.patch("ostorlab.cli.rootcli.docker.from_env")
+    get_update_mock = mocker.patch.object(
+        pypi_updater.PypiUpdater, "get_available_update"
+    )
+
+    result = click_testing.CliRunner().invoke(
+        rootcli.rootcli, ["--auto-update", "scan", "--help"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "oxo runs neither in the official Docker image nor from PyPI" in result.output
+    )
+    from_env_mock.assert_not_called()
+    get_update_mock.assert_not_called()
+
+
+def testRootCli_whenNotInstalledByPipPipxOrUv_skipsTheUpdate(
+    mocker: plugin.MockerFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OXO_DOCKER_IMAGE", raising=False)
+    mocker.patch.object(
+        docker_updater, "is_running_in_docker_container", return_value=False
+    )
+    mocker.patch.object(pypi_updater, "get_package_installer", return_value=None)
+    get_update_mock = mocker.patch.object(
+        pypi_updater.PypiUpdater, "get_available_update"
+    )
+
+    result = click_testing.CliRunner().invoke(
+        rootcli.rootcli, ["--auto-update", "scan", "--help"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "oxo runs neither in the official Docker image nor from PyPI" in result.output
+    )
+    get_update_mock.assert_not_called()
