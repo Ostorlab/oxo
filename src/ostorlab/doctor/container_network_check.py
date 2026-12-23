@@ -157,21 +157,46 @@ def _parse_target_url(target: str) -> str | None:
     return url
 
 
+def _overlap_network_names(overlaps: list[str], prefix: str) -> list[str]:
+    """The network names of the overlap lines that start with prefix. Docker network names have no spaces."""
+    names = [
+        overlap.removeprefix(prefix).split(" ", 1)[0]
+        for overlap in overlaps
+        if overlap.startswith(prefix) is True
+    ]
+    return list(dict.fromkeys(names))
+
+
 def _build_overlap_fixes(
     local_overlaps: list[str], swarm_overlaps: list[str]
 ) -> list[str]:
+    """One fix per kind of network: each one gets its addresses from a different setting."""
     fixes = []
-    if len(local_overlaps) > 0:
+    local_names = _overlap_network_names(local_overlaps, "Docker network ")
+    if "bridge" in local_names:
         fixes.append(
-            "Move Docker's address pool off your network (default-address-pools in /etc/docker/daemon.json), "
-            "otherwise scans cannot reach the hosts in the overlapping range."
+            "Move Docker's default bridge off your network (bip in /etc/docker/daemon.json, then restart Docker)."
         )
-    if len(swarm_overlaps) > 0:
+    other_local_names = [name for name in local_names if name != "bridge"]
+    if len(other_local_names) > 0:
         fixes.append(
-            "Scan networks take their addresses from the Swarm pool, not from default-address-pools: create the "
-            "swarm again with a pool off your network (docker swarm leave --force, then docker swarm init "
-            "--default-addr-pool <range>), otherwise scans cannot reach the hosts in the overlapping range."
+            f"Remove {', '.join(other_local_names)} (docker network rm) or recreate it with a subnet off your "
+            "network, and move Docker's address pool off your network for the next ones (default-address-pools "
+            "in /etc/docker/daemon.json): existing networks keep their addresses."
         )
+    if any(overlap.startswith("A new scan network gets") for overlap in swarm_overlaps):
+        fixes.append(
+            "Scan networks take their addresses from the Swarm pool, not from default-address-pools: when no scan "
+            "is running, create the swarm again with a pool off your network (docker swarm leave --force removes "
+            "every running service, then docker swarm init --default-addr-pool <range>)."
+        )
+    swarm_names = _overlap_network_names(swarm_overlaps, "Swarm network ")
+    if len(swarm_names) > 0:
+        fixes.append(
+            f"Remove {', '.join(swarm_names)} (docker network rm) or recreate it with a subnet off your network."
+        )
+    if len(fixes) > 0:
+        fixes.append("Otherwise scans cannot reach the hosts in the overlapping range.")
     return fixes
 
 
