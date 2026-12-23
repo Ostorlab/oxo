@@ -115,6 +115,7 @@ def testCheckAccount_whenKeyIsNotAdminOfTheOwner_returnsErrorWithoutLeakingKeys(
 
     assert result is not None
     assert result.status == check.Status.ERROR
+    assert result.summary == "the API key cannot run scanner scanner-1"
     assert "secret" not in str(result.to_dict())
 
 
