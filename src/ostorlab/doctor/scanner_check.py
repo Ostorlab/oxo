@@ -14,7 +14,7 @@ _IMAGE_UPGRADE_FIX = (
 )
 _RUN_FIX = (
     "Start the scanner and keep it running as a service, so it comes back after a reboot: "
-    "see the on-prem scanner documentation, section Keep the Scanner Running."
+    "https://docs.ostorlab.co/onprem_scanner/#keep-the-scanner-running"
 )
 
 
