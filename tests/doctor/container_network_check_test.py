@@ -7,6 +7,7 @@ from unittest import mock
 import pytest
 from pytest_mock import plugin
 
+from ostorlab.apis.runners import authenticated_runner
 from ostorlab.doctor import check
 from ostorlab.doctor import container_network_check
 from ostorlab.doctor import network
@@ -74,7 +75,7 @@ def testCheckContainerNetwork_whenAllReachable_returnsOk(
     )
 
     assert result.status == check.Status.OK
-    assert result.summary == "6 addresses reachable from containers"
+    assert result.summary == "3 addresses reachable from containers"
 
 
 def testCheckContainerNetwork_whenTargetBlockedOnlyForContainers_returnsFirewallError(
@@ -113,15 +114,15 @@ def testCheckContainerNetwork_whenTargetUnreachableEverywhere_returnsWarning(
 def testCheckContainerNetwork_whenAnEndpointIsUnreachableEverywhere_doesNotCountIt(
     mocker: plugin.MockerFixture,
 ) -> None:
-    registry = "https://registry-1.docker.io/v2/"
-    _mock_probes(mocker, container_blocked={registry}, host_blocked={registry})
+    api = authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+    _mock_probes(mocker, container_blocked={api}, host_blocked={api})
 
     result = container_network_check.check_container_network(check.Context())
 
     assert result.status == check.Status.OK
-    assert result.summary == "4 of 5 addresses reachable from containers"
+    assert result.summary == "1 of 2 addresses reachable from containers"
     assert (
-        "✗ Docker Hub registry: not reachable from this machine "
+        "✗ Ostorlab API: not reachable from this machine "
         "(the connection times out) nor from a container (the connection times out)"
         in result.details
     )
@@ -338,7 +339,7 @@ def testCheckContainerNetwork_whenNotOnLinux_saysTheOverlapsAreNotChecked(
     result = container_network_check.check_container_network(check.Context())
 
     assert result.summary == (
-        "5 addresses reachable from containers, Docker network overlaps not checked"
+        "2 addresses reachable from containers, Docker network overlaps not checked"
     )
     assert (
         "Overlaps with the machine's networks not checked: Linux only."
@@ -366,7 +367,7 @@ def testCheckContainerNetwork_whenATargetIsAnOstorlabEndpoint_probesItOnce(
     )
 
     assert probe.call_args.args[0].count(endpoint) == 1
-    assert result.summary == "5 addresses reachable from containers"
+    assert result.summary == "2 addresses reachable from containers"
 
 
 def testCheckContainerNetwork_whenTwoBlockedEndpointsShareAHost_namesItOnceInTheFix(
@@ -473,7 +474,7 @@ def testCheckContainerNetwork_whenNoScanNetworkCanBeCreated_saysItTestedTheDefau
     assert result.status == check.Status.OK
     assert (
         result.summary
-        == "5 addresses reachable from containers, tested from Docker's default network, not a scan network"
+        == "2 addresses reachable from containers, tested from Docker's default network, not a scan network"
     )
     assert (
         "Tested from Docker's default network, not a scan network: Docker could not create one (is Swarm active?)."
@@ -549,3 +550,165 @@ def testCheckContainerNetwork_whenAScanNetworkOverlaps_givesTheSwarmPoolFix(
     assert "docker swarm init --default-addr-pool" in result.fix
     assert "daemon.json" not in result.fix
     overlaps.assert_called_once_with(SCAN_NETWORK)
+
+
+def testHostRoutes_withAFullTunnelVpn_skipsItsHalfRoutes(
+    mocker: plugin.MockerFixture,
+) -> None:
+    routes = (
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "tun0\t00000000\t0100080A\t0003\t0\t0\t0\t00000080\n"
+        "tun0\t00000080\t0100080A\t0003\t0\t0\t0\t00000080\n"
+        "eth0\t0000A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\n"
+    )
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+    mocker.patch("builtins.open", mocker.mock_open(read_data=routes))
+
+    result = container_network_check._read_host_routes()
+
+    assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
+
+
+def testFindOverlaps_whenTheMachineIsOnTheIngressRange_doesNotReportIngress(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}._read_host_routes",
+        return_value=[ipaddress.IPv4Network("10.0.0.0/24")],
+    )
+    mocker.patch(
+        f"{_MODULE}._list_docker_subnets",
+        side_effect=lambda swarm: (
+            {"ingress": [ipaddress.IPv4Network("10.0.0.0/24")]} if swarm is True else {}
+        ),
+    )
+
+    local_overlaps, swarm_overlaps = container_network_check._find_overlaps(
+        SCAN_NETWORK
+    )
+
+    assert local_overlaps == []
+    assert swarm_overlaps == []
+
+
+def testCheckContainerNetwork_always_leavesDockerHubToTheMachine(
+    mocker: plugin.MockerFixture,
+) -> None:
+    probe = _mock_probes(mocker)
+
+    container_network_check.check_container_network(check.Context())
+
+    probed = probe.call_args.args[0]
+    assert all("docker" not in url for url in probed)
+    assert authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT in probed
+
+
+def testCheckContainerNetwork_whenAnAddressFailsOnceThenAnswers_reportsItReachable(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+    api = authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+    calls: list[list[str]] = []
+
+    def flaky(urls: list[str], **kwargs: str | None) -> dict[str, network.ProbeResult]:
+        calls.append(urls)
+        first = len(calls) == 1
+        return {
+            url: network.ProbeResult(
+                url=url,
+                reachable=(url == api and first) is False,
+                error=network._CURL_ERRORS[6] if url == api and first else None,
+            )
+            for url in urls
+        }
+
+    mocker.patch(f"{_MODULE}.network.probe_from_container", side_effect=flaky)
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert calls[1] == [api]
+    assert result.status == check.Status.OK
+    assert result.summary == "2 addresses reachable from containers"
+
+
+def testCheckContainerNetwork_whenDockerCannotResolveAName_tellsToGiveDockerADnsServer(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_container",
+        side_effect=lambda urls, **kwargs: {
+            url: network.ProbeResult(
+                url=url, reachable=False, error="the name does not resolve"
+            )
+            for url in urls
+        },
+    )
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_host",
+        side_effect=lambda url: network.ProbeResult(url=url, reachable=True),
+    )
+    mocker.patch(f"{_MODULE}._find_overlaps", return_value=([], []))
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=[TARGET])
+    )
+
+    assert result.status == check.Status.ERROR
+    assert "give Docker a DNS server that knows these names" in (result.fix or "")
+    assert "intranet.example.com:443" in (result.fix or "")
+    assert "A firewall rule" not in (result.fix or "")
+
+
+def testCheckContainerNetwork_whenRunInAContainer_doesNotCompareWithTheMachine(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET})
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=True)
+    host_probe = mocker.patch(f"{_MODULE}.network.probe_from_host")
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=[TARGET])
+    )
+
+    host_probe.assert_not_called()
+    assert result.status == check.Status.WARNING
+    assert (
+        "✗ Target https://intranet.example.com/: not reachable from a container (the connection times out)"
+        in result.details
+    )
+    assert any(
+        detail.startswith("This machine could not be compared")
+        for detail in result.details
+    )
+    assert "Open access from the scan containers to intranet.example.com:443." in (
+        result.fix or ""
+    )
+
+
+def testCheckContainerNetwork_whenTestContainerCannotRunAndANetworkOverlaps_stillReportsTheOverlap(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.network.probe_from_container",
+        side_effect=network.ContainerProbeError("cannot pull the image"),
+    )
+    mocker.patch(
+        f"{_MODULE}._find_overlaps",
+        return_value=(
+            ["Docker network office-lan (192.168.0.0/24) overlaps 192.168.0.0/24"],
+            [],
+        ),
+    )
+    mocker.patch(f"{_MODULE}._is_in_container", return_value=False)
+    mocker.patch(f"{_MODULE}.sys.platform", "linux")
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.summary == "could not start a test container"
+    assert (
+        "Docker network office-lan (192.168.0.0/24) overlaps 192.168.0.0/24"
+        in result.details
+    )
+    assert "default-address-pools" in (result.fix or "")
