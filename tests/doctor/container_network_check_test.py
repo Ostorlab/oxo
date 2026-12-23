@@ -2,6 +2,7 @@
 
 import contextlib
 import ipaddress
+from unittest import mock
 
 import pytest
 from pytest_mock import plugin
@@ -28,7 +29,7 @@ def _mock_probes(
     mocker: plugin.MockerFixture,
     container_blocked: set[str] | None = None,
     host_blocked: set[str] | None = None,
-) -> None:
+) -> mock.MagicMock:
     container_blocked = container_blocked or set()
     host_blocked = host_blocked or set()
 
@@ -53,11 +54,14 @@ def _mock_probes(
             error=None if url not in host_blocked else "the connection times out",
         )
 
-    mocker.patch(f"{_MODULE}.network.probe_from_container", side_effect=from_container)
+    container_probe = mocker.patch(
+        f"{_MODULE}.network.probe_from_container", side_effect=from_container
+    )
     mocker.patch(f"{_MODULE}.network.probe_from_host", side_effect=from_host)
     mocker.patch(f"{_MODULE}._overlaps", return_value=[])
     mocker.patch(f"{_MODULE}._in_container", return_value=False)
     mocker.patch(f"{_MODULE}.sys.platform", "linux")
+    return container_probe
 
 
 def testCheckContainerNetwork_whenAllReachable_returnsOk(
@@ -440,11 +444,10 @@ def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
 def testCheckContainerNetwork_always_probesFromAScanNetwork(
     mocker: plugin.MockerFixture,
 ) -> None:
-    _mock_probes(mocker)
+    probe = _mock_probes(mocker)
 
     container_network_check.check_container_network(check.Context())
 
-    probe = container_network_check.network.probe_from_container
     assert probe.call_args.kwargs["network"] == SCAN_NETWORK
 
 
