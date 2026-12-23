@@ -20,7 +20,7 @@ _KEY_FIX = (
 )
 
 
-def _error_detail(error: Exception) -> str:
+def _format_error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
     message = str(error)
     # A body that is not JSON: its message names no cause. Other errors, e.g. a bad proxy scheme, keep theirs.
@@ -31,7 +31,7 @@ def _error_detail(error: Exception) -> str:
     return message[:_MAX_DETAIL_LENGTH]
 
 
-def _unreadable(detail: str) -> check.CheckResult:
+def _build_unreadable_result(detail: str) -> check.CheckResult:
     return check.CheckResult(
         name=NAME,
         status=check.Status.ERROR,
@@ -41,7 +41,7 @@ def _unreadable(detail: str) -> check.CheckResult:
     )
 
 
-def _or_default(value: Any, default: Any) -> Any:
+def _get_or_default(value: Any, default: Any) -> Any:
     return default if value is None else value
 
 
@@ -67,7 +67,7 @@ def check_account(context: check.Context) -> check.CheckResult | None:
     api_url = context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
     api_probe = network.probe_from_host(api_url)
     if api_probe.reachable is False and api_probe.tls_intercepted is False:
-        return _unreadable(f"the API does not answer: {api_probe.error}")
+        return _build_unreadable_result(f"the API does not answer: {api_probe.error}")
 
     try:
         response = authenticated_runner.AuthenticatedAPIRunner(
@@ -83,28 +83,28 @@ def check_account(context: check.Context) -> check.CheckResult | None:
         )
     # ValueError: a body that is not JSON, e.g. a proxy page answering 200. InvalidURL: a bad --api-url.
     except (api_runner.Error, httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
-        return _unreadable(_error_detail(e))
+        return _build_unreadable_result(_format_error_detail(e))
     except AttributeError:
         # The runner reads "errors" from the body: JSON that is not an object, e.g. [] or null, fails there.
-        return _unreadable("the answer is not a GraphQL answer")
+        return _build_unreadable_result("the answer is not a GraphQL answer")
 
     # A proxy can answer 200 with JSON that is not a GraphQL answer, e.g. [] or {"message": "blocked"}.
     data: Any = response.get("data") if isinstance(response, dict) is True else None
     # Only null means "nothing found": a falsy value of the wrong type, e.g. [], is a mangled answer.
     page: Any = (
-        _or_default(data.get("scanners"), {})
+        _get_or_default(data.get("scanners"), {})
         if isinstance(data, dict) is True
         else None
     )
     scanners: Any = (
-        _or_default(page.get("scanners"), [])
+        _get_or_default(page.get("scanners"), [])
         if isinstance(page, dict) is True
         else None
     )
     if isinstance(scanners, list) is False or any(
         isinstance(scanner, dict) is False for scanner in scanners
     ):
-        return _unreadable("the answer is not a GraphQL answer")
+        return _build_unreadable_result("the answer is not a GraphQL answer")
     if len(scanners) == 0:
         return check.CheckResult(
             name=NAME,
@@ -113,9 +113,9 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             fix="Copy the scanner identifier from the Scanners page, and use an API key of the same organization.",
         )
     scanner = scanners[0]
-    config = _or_default(scanner.get("config"), {})
+    config = _get_or_default(scanner.get("config"), {})
     if isinstance(config, dict) is False:
-        return _unreadable("the answer is not a GraphQL answer")
+        return _build_unreadable_result("the answer is not a GraphQL answer")
     if config.get("apiKey") is None:
         return check.CheckResult(
             name=NAME,
