@@ -98,10 +98,17 @@ def _platform_services(context: check.Context) -> list[Service] | None:
             and configuration_manager.ConfigurationManager().authorization_token is None
         ):
             return None
+        # The API down: the built-in list, without waiting for the runner's long timeout.
+        if (
+            account_check.find_unreachable_api(
+                context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+            )
+            is not None
+        ):
+            return None
         runner = authenticated_runner.AuthenticatedAPIRunner(
             api_key=context.api_key,
             endpoint=context.api_url,
-            timeout=account_check.API_TIMEOUT_SECONDS,
         )
         try:
             response = runner.execute(

@@ -10,6 +10,7 @@ from pytest_mock import plugin
 from ostorlab.apis.runners import runner as api_runner
 from ostorlab.doctor import account_check
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 _RUNNER = "ostorlab.doctor.account_check.authenticated_runner.AuthenticatedAPIRunner"
 _SCANNER_RUNNER = "ostorlab.doctor.account_check.scanner_runner.ScannerAPIRunner"
@@ -21,6 +22,10 @@ _CAN_RUN = {
         }
     }
 }
+
+
+# The real one: the doctor tests mock it so that no test waits on the network.
+_FIND_UNREACHABLE_API = account_check.find_unreachable_api
 
 
 @pytest.fixture(autouse=True)
@@ -211,7 +216,6 @@ def testCheckAccount_whenTheScanningEngineKnowsTheKey_saysTheScannerIsRegistered
     _scanning_engine.assert_called_once_with(
         api_key="scanner-secret",
         endpoint="https://scanner.example.com/graphql",
-        timeout=account_check.API_TIMEOUT_SECONDS,
     )
 
 
@@ -315,13 +319,37 @@ def testCheckAccount_whenTheConfigCannotBeRead_showsTheReason(
     assert result.details == [detail]
 
 
-def testCheckAccount_always_usesAShortApiTimeout(mocker: plugin.MockerFixture) -> None:
+def testCheckAccount_whenTheApiDoesNotAnswer_failsFastWithoutCallingIt(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.account_check.find_unreachable_api",
+        return_value="the connection times out",
+    )
     runner = mocker.patch(_RUNNER)
-    runner.return_value.execute.side_effect = httpx.ConnectTimeout("timed out")
 
-    account_check.check_account(CONTEXT)
+    result = account_check.check_account(CONTEXT)
 
-    assert runner.call_args.kwargs["timeout"] == account_check.API_TIMEOUT_SECONDS
+    runner.assert_not_called()
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert result.summary == "could not read the scanner configuration"
+    assert result.details == ["the API does not answer: the connection times out"]
+
+
+def testFindUnreachableApi_whenTheProbeFails_returnsTheReason(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.account_check.network.probe_from_host",
+        return_value=network.ProbeResult(
+            url="https://api.example.com", reachable=False, error="refused"
+        ),
+    )
+
+    reason = _FIND_UNREACHABLE_API("https://api.example.com")
+
+    assert reason == "refused"
 
 
 @pytest.mark.parametrize(

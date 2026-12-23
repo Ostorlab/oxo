@@ -35,10 +35,14 @@ _IMPACT = "Ostorlab cannot see the logs of this scanner to help when a scan fail
 
 
 def _logging_credential(context: check.Context) -> str | None:
+    api_error = account_check.find_unreachable_api(
+        context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+    )
+    if api_error is not None:
+        raise httpx.ConnectError(api_error)
     response = authenticated_runner.AuthenticatedAPIRunner(
         api_key=context.api_key,
         endpoint=context.api_url,
-        timeout=account_check.API_TIMEOUT_SECONDS,
     ).execute(
         scanner_config.ScannerConfigAPIRequest(scanner_id=str(context.scanner_id))
     )

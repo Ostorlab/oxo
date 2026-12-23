@@ -14,13 +14,23 @@ from ostorlab.doctor import check
 from ostorlab.doctor import network
 
 NAME = "Account"
-# The API calls of the doctor fail fast: behind a firewall that drops traffic, the default would wait 80 seconds.
-API_TIMEOUT_SECONDS = 15
 _MAX_DETAIL_LENGTH = 300
 _KEY_FIX = (
     "Use an API key of an administrator of the organization that owns the scanner: "
     "ostorlab --api-key=<key> scanner --scanner-id=<id>."
 )
+
+
+def find_unreachable_api(url: str) -> str | None:
+    """Why the API at url does not answer, None when it answers.
+
+    Probed before each API call: behind a firewall that drops traffic, the call would wait for the runner's long
+    timeout.
+    """
+    probe = network.probe_from_host(url)
+    if probe.reachable is False and probe.tls_intercepted is False:
+        return probe.error or "no answer"
+    return None
 
 
 def _error_detail(error: Exception) -> str:
@@ -63,11 +73,15 @@ def check_account(context: check.Context) -> check.CheckResult | None:
             fix=_KEY_FIX,
         )
 
+    api_error = find_unreachable_api(
+        context.api_url or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT
+    )
+    if api_error is not None:
+        return _unreadable(f"the API does not answer: {api_error}")
     try:
         response = authenticated_runner.AuthenticatedAPIRunner(
             api_key=context.api_key,
             endpoint=context.api_url,
-            timeout=API_TIMEOUT_SECONDS,
         ).execute(scanner_config.ScannerConfigAPIRequest(scanner_id=context.scanner_id))
     except api_runner.UnauthorizedError:
         return check.CheckResult(
@@ -128,11 +142,17 @@ def _check_registration(
     context: check.Context, scanner_name: str | None, scanner_key: str
 ) -> check.CheckResult:
     """Check that the scanning engine accepts the scanner key and knows it as this scanner."""
+    engine_error = find_unreachable_api(
+        context.scanner_url or scanner_runner.SCANNER_GRAPHQL_ENDPOINT
+    )
+    if engine_error is not None:
+        return _unreachable_scanning_engine(
+            ConnectionError(f"the scanning engine does not answer: {engine_error}")
+        )
     try:
         response = scanner_runner.ScannerAPIRunner(
             api_key=scanner_key,
             endpoint=context.scanner_url,
-            timeout=API_TIMEOUT_SECONDS,
         ).execute(current_scanner.CurrentScannerAPIRequest())
     except api_runner.ResponseError as e:
         if e.status_code in (401, 403):

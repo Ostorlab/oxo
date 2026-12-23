@@ -154,14 +154,20 @@ def testCheckLogs_withoutAnyApiKey_doesNotCallTheApi(
     runner.assert_not_called()
 
 
-def testCheckLogs_always_readsTheCredentialWithAShortTimeout(
+def testCheckLogs_whenTheApiDoesNotAnswer_doesNotCallIt(
     mocker: plugin.MockerFixture,
 ) -> None:
     runner = _mock_credential(mocker, None)
+    mocker.patch(
+        "ostorlab.doctor.account_check.find_unreachable_api",
+        return_value="the connection times out",
+    )
 
-    logs_check.check_logs(CONTEXT)
+    result = logs_check.check_logs(CONTEXT)
 
-    assert runner.call_args.kwargs["timeout"] == 15
+    runner.assert_not_called()
+    assert result is not None
+    assert result.fix == "Fix the Account check first."
 
 
 def testCheckLogs_whenGoogleCloudLoggingIsMissing_givesTheMatchingExtra(
