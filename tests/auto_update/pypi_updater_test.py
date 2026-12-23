@@ -9,7 +9,7 @@ import pytest
 from pytest_httpx import HTTPXMock
 from pytest_mock import plugin
 
-from ostorlab import pypi_updater
+from ostorlab.auto_update import pypi_updater
 
 
 @pytest.mark.parametrize(
@@ -36,7 +36,8 @@ def testGetPackageInstaller_whenInstalledFromAPackageIndex_returnsTheToolThatIns
     distribution = mocker.MagicMock()
     distribution.read_text.side_effect = [None, installer]
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution", return_value=distribution
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
+        return_value=distribution,
     )
 
     package_installer = pypi_updater.get_package_installer()
@@ -53,7 +54,8 @@ def testGetPackageInstaller_whenInstalledFromALocalPathOrAUrl_returnsNone(
         "pip\n",
     ]
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution", return_value=distribution
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
+        return_value=distribution,
     )
 
     assert pypi_updater.get_package_installer() is None
@@ -63,7 +65,7 @@ def testGetPackageInstaller_whenPackageIsNotInstalled_returnsNone(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution",
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
 
@@ -118,7 +120,10 @@ def testGetAvailableUpdate_whenPyPiIsUnreachable_returnsNone(
 def testGetAvailableUpdate_whenInstalledVersionIsNotSemantic_returnsNone(
     httpx_mock: HTTPXMock, mocker: plugin.MockerFixture
 ) -> None:
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.25.15.dev3")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version",
+        return_value="2.25.15.dev3",
+    )
     httpx_mock.add_response(
         url=pypi_updater.PYPI_PACKAGE_URL,
         json={"releases": {"2.26.0": [{"requires_python": ">=3.9", "yanked": False}]}},
@@ -136,7 +141,7 @@ def testGetAvailableUpdate_whenPackageIsNotInstalled_returnsNone(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.version",
+        "ostorlab.auto_update.pypi_updater.metadata.version",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
 
@@ -366,11 +371,14 @@ def testInstallVersion_whenPipSucceeds_installsTheVersionWithTheExtras(
     ]
     distribution.metadata.get_all.return_value = ["agent", "scanner"]
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution", return_value=distribution
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
+        return_value=distribution,
     )
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.26.0")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.26.0"
+    )
     run_mock = mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 
@@ -404,10 +412,11 @@ def testInstallVersion_whenOnlySomeDependenciesOfAnExtraAreInstalled_doesNotKeep
     ]
     distribution.metadata.get_all.return_value = ["agent", "scanner", "serve"]
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution", return_value=distribution
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
+        return_value=distribution,
     )
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.version",
+        "ostorlab.auto_update.pypi_updater.metadata.version",
         side_effect=[
             "1.0.0",
             "1.0.0",
@@ -418,7 +427,7 @@ def testInstallVersion_whenOnlySomeDependenciesOfAnExtraAreInstalled_doesNotKeep
         ],
     )
     run_mock = mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 
@@ -440,11 +449,14 @@ def testInstallVersion_whenRequirementOnlyHasAnEnvironmentMarker_doesNotCountItF
     ]
     distribution.metadata.get_all.return_value = ["scanner"]
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution", return_value=distribution
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
+        return_value=distribution,
     )
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.26.0")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.26.0"
+    )
     run_mock = mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 
@@ -459,12 +471,14 @@ def testInstallVersion_whenPackageMetadataIsMissing_installsWithoutExtras(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution",
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.26.0")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.26.0"
+    )
     run_mock = mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 
@@ -479,11 +493,11 @@ def testInstallVersion_whenPipFails_returnsFalse(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution",
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
     mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(
             args=[], returncode=1, stderr="permission denied"
         ),
@@ -531,13 +545,17 @@ def testInstallVersion_whenInstalledByAnotherTool_installsWithThatTool(
     expected_command: list[str],
 ) -> None:
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution",
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.26.0")
-    mocker.patch("ostorlab.pypi_updater.shutil.which", return_value=executable_path)
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.26.0"
+    )
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.shutil.which", return_value=executable_path
+    )
     run_mock = mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 
@@ -560,8 +578,8 @@ def testInstallVersion_whenInstalledByAnotherTool_installsWithThatTool(
 def testInstallVersion_whenTheInstallerIsNotInThePath_returnsFalseWithoutRunningIt(
     mocker: plugin.MockerFixture, package_installer: pypi_updater.PackageInstaller
 ) -> None:
-    mocker.patch("ostorlab.pypi_updater.shutil.which", return_value=None)
-    run_mock = mocker.patch("ostorlab.pypi_updater.subprocess.run")
+    mocker.patch("ostorlab.auto_update.pypi_updater.shutil.which", return_value=None)
+    run_mock = mocker.patch("ostorlab.auto_update.pypi_updater.subprocess.run")
 
     installed = pypi_updater.PypiUpdater(
         package_installer=package_installer
@@ -575,11 +593,11 @@ def testInstallVersion_whenPipTimesOut_returnsFalse(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution",
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
     mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         side_effect=subprocess.TimeoutExpired(cmd="pip", timeout=600),
     )
 
@@ -595,11 +613,11 @@ def testInstallVersion_whenPipSucceedsButVersionIsUnchanged_returnsFalse(
 ) -> None:
     """A pip install that does not change the installed version must not restart the scanner in a loop."""
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution",
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
         side_effect=metadata.PackageNotFoundError("ostorlab"),
     )
     mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 
@@ -614,8 +632,8 @@ def testRestart_always_reExecutesTheSameCommandWithTheSameInterpreter(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch.object(sys, "argv", ["/usr/bin/oxo", "scanner", "--scanner-id=1"])
-    mocker.patch("ostorlab.pypi_updater.logging.shutdown")
-    execv_mock = mocker.patch("ostorlab.pypi_updater.os.execv")
+    mocker.patch("ostorlab.auto_update.pypi_updater.logging.shutdown")
+    execv_mock = mocker.patch("ostorlab.auto_update.pypi_updater.os.execv")
 
     pypi_updater.PypiUpdater(
         package_installer=pypi_updater.PackageInstaller.PIP
@@ -637,11 +655,14 @@ def testInstallVersion_whenInstalledRequirementIsInvalid_installsWithoutExtras(
     ]
     distribution.metadata.get_all.return_value = ["scanner"]
     mocker.patch(
-        "ostorlab.pypi_updater.metadata.distribution", return_value=distribution
+        "ostorlab.auto_update.pypi_updater.metadata.distribution",
+        return_value=distribution,
     )
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.26.0")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.26.0"
+    )
     run_mock = mocker.patch(
-        "ostorlab.pypi_updater.subprocess.run",
+        "ostorlab.auto_update.pypi_updater.subprocess.run",
         return_value=subprocess.CompletedProcess(args=[], returncode=0, stderr=""),
     )
 

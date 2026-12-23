@@ -6,7 +6,7 @@ import pytest
 from docker import errors as docker_errors
 from pytest_mock import plugin
 
-from ostorlab import docker_updater
+from ostorlab.auto_update import docker_updater
 
 CONTAINER_ID = "a" * 64
 
@@ -40,7 +40,8 @@ def testIsRunningInDockerContainer_whenDockerEnvironmentFileExists_returnsTrue(
     docker_environment_file = tmp_path / ".dockerenv"
     docker_environment_file.touch()
     mocker.patch(
-        "ostorlab.docker_updater.DOCKER_ENVIRONMENT_FILE", str(docker_environment_file)
+        "ostorlab.auto_update.docker_updater.DOCKER_ENVIRONMENT_FILE",
+        str(docker_environment_file),
     )
 
     assert docker_updater.is_running_in_docker_container() is True
@@ -50,7 +51,8 @@ def testIsRunningInDockerContainer_whenDockerEnvironmentFileIsMissing_returnsFal
     mocker: plugin.MockerFixture, tmp_path: pathlib.Path
 ) -> None:
     mocker.patch(
-        "ostorlab.docker_updater.DOCKER_ENVIRONMENT_FILE", str(tmp_path / ".dockerenv")
+        "ostorlab.auto_update.docker_updater.DOCKER_ENVIRONMENT_FILE",
+        str(tmp_path / ".dockerenv"),
     )
 
     assert docker_updater.is_running_in_docker_container() is False
@@ -64,7 +66,9 @@ def testCurrentContainer_whenMountinfoHasTheContainerHostnameMount_getsThatConta
         f"1 2 0:3 /var/lib/docker/containers/{'b' * 64}/data /data rw\n"
         f"4 2 0:3 /var/lib/docker/containers/{CONTAINER_ID}/hostname /etc/hostname rw\n"
     )
-    mocker.patch("ostorlab.docker_updater.MOUNTINFO_FILE", str(mountinfo_file))
+    mocker.patch(
+        "ostorlab.auto_update.docker_updater.MOUNTINFO_FILE", str(mountinfo_file)
+    )
     docker_client = mocker.MagicMock()
 
     container = docker_updater.DockerUpdater(
@@ -82,7 +86,9 @@ def testCurrentContainer_whenReadTwice_looksUpTheContainerOnce(
     mountinfo_file.write_text(
         f"4 2 0:3 /var/lib/docker/containers/{CONTAINER_ID}/hostname /etc/hostname rw\n"
     )
-    mocker.patch("ostorlab.docker_updater.MOUNTINFO_FILE", str(mountinfo_file))
+    mocker.patch(
+        "ostorlab.auto_update.docker_updater.MOUNTINFO_FILE", str(mountinfo_file)
+    )
     docker_client = mocker.MagicMock()
     updater = docker_updater.DockerUpdater(docker_client=docker_client)
 
@@ -96,7 +102,9 @@ def testCurrentContainer_whenReadTwice_looksUpTheContainerOnce(
 def testCurrentContainer_whenMountinfoCannotBeRead_returnsNoneWithoutAskingDocker(
     mocker: plugin.MockerFixture, tmp_path: pathlib.Path
 ) -> None:
-    mocker.patch("ostorlab.docker_updater.MOUNTINFO_FILE", str(tmp_path / "absent"))
+    mocker.patch(
+        "ostorlab.auto_update.docker_updater.MOUNTINFO_FILE", str(tmp_path / "absent")
+    )
     docker_client = mocker.MagicMock()
 
     container = docker_updater.DockerUpdater(
@@ -112,7 +120,9 @@ def testCurrentContainer_whenMountinfoHasNoContainerHostnameMount_returnsNone(
 ) -> None:
     mountinfo_file = tmp_path / "mountinfo"
     mountinfo_file.write_text("1 2 0:3 / / rw\n")
-    mocker.patch("ostorlab.docker_updater.MOUNTINFO_FILE", str(mountinfo_file))
+    mocker.patch(
+        "ostorlab.auto_update.docker_updater.MOUNTINFO_FILE", str(mountinfo_file)
+    )
     docker_client = mocker.MagicMock()
 
     container = docker_updater.DockerUpdater(
@@ -130,7 +140,9 @@ def testCurrentContainer_whenDockerCannotFindIt_returnsNone(
     mountinfo_file.write_text(
         f"4 2 0:3 /var/lib/docker/containers/{CONTAINER_ID}/hostname /etc/hostname rw\n"
     )
-    mocker.patch("ostorlab.docker_updater.MOUNTINFO_FILE", str(mountinfo_file))
+    mocker.patch(
+        "ostorlab.auto_update.docker_updater.MOUNTINFO_FILE", str(mountinfo_file)
+    )
     docker_client = mocker.MagicMock()
     docker_client.containers.get.side_effect = docker_errors.NotFound("absent")
 
@@ -399,7 +411,7 @@ def testUpdateCurrentContainer_whenStandaloneContainerHasANewerImage_startsTheRe
         new_callable=mocker.PropertyMock,
         return_value=container,
     )
-    sleep_mock = mocker.patch("ostorlab.docker_updater.time.sleep")
+    sleep_mock = mocker.patch("ostorlab.auto_update.docker_updater.time.sleep")
 
     updated = docker_updater.DockerUpdater(
         docker_client=docker_client

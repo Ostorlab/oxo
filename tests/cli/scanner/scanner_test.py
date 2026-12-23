@@ -18,8 +18,8 @@ from google.cloud import logging as gcp_logging
 from google.cloud.logging import handlers as gcp_logging_handlers
 from pytest_mock import plugin
 
-from ostorlab import pypi_updater
 from ostorlab.apis.runners import runner as api_runner
+from ostorlab.auto_update import pypi_updater
 from ostorlab.cli import rootcli
 from ostorlab.cli.scanner import scanner as scanner_cli
 from ostorlab.runtimes import definitions

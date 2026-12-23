@@ -4,7 +4,7 @@ from click import testing as click_testing
 from docker import errors as docker_errors
 from pytest_mock import plugin
 
-from ostorlab.scripts import replace_container
+from ostorlab.auto_update.scripts import replace_container
 
 CONTAINER_ID = "a" * 64
 
@@ -12,7 +12,7 @@ CONTAINER_ID = "a" * 64
 def testReplaceContainer_whenNewContainerRuns_recreatesItWithTheSameConfigurationAndRemovesTheOldOne(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch("ostorlab.scripts.replace_container.time.sleep")
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.time.sleep")
     docker_client = mocker.MagicMock()
     docker_client.api.api_version = "1.44"
     docker_client.images.get.return_value.attrs = {
@@ -91,7 +91,7 @@ def testReplaceContainer_whenNewContainerRuns_recreatesItWithTheSameConfiguratio
 def testReplaceContainer_whenNewContainerDoesNotRun_restoresTheOldOne(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch("ostorlab.scripts.replace_container.time.sleep")
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.time.sleep")
     docker_client = mocker.MagicMock()
     docker_client.images.get.return_value.attrs = {"Config": {}}
     old_container = mocker.MagicMock()
@@ -125,7 +125,7 @@ def testReplaceContainer_whenNewContainerDoesNotRun_restoresTheOldOne(
 def testReplaceContainer_whenOldContainerWasRemovedOnStop_recreatesItOnTheOldImage(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch("ostorlab.scripts.replace_container.time.sleep")
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.time.sleep")
     docker_client = mocker.MagicMock()
     docker_client.images.get.return_value.attrs = {"Config": {}}
     old_container = mocker.MagicMock()
@@ -163,7 +163,7 @@ def testReplaceContainer_whenOldContainerWasRemovedOnStop_recreatesItOnTheOldIma
 def testMain_whenContainerIsRestored_exitsWithOne(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch("ostorlab.scripts.replace_container.docker.from_env")
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.docker.from_env")
     replace_mock = mocker.patch.object(
         replace_container.ContainerReplacer, "replace_container", return_value=False
     )
@@ -179,7 +179,7 @@ def testMain_whenContainerIsRestored_exitsWithOne(
 def testMain_whenContainerIsReplaced_exitsWithoutError(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch("ostorlab.scripts.replace_container.docker.from_env")
+    mocker.patch("ostorlab.auto_update.scripts.replace_container.docker.from_env")
     mocker.patch.object(
         replace_container.ContainerReplacer, "replace_container", return_value=True
     )

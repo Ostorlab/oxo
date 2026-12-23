@@ -8,8 +8,8 @@ from click import testing as click_testing
 from docker import errors as docker_errors
 from pytest_mock import plugin
 
-from ostorlab import docker_updater
-from ostorlab import pypi_updater
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.cli import rootcli
 
 OXO_LOGGER = "ostorlab.runtimes.local.runtime"

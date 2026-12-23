@@ -9,9 +9,9 @@ import pytest
 import tenacity
 from pytest_mock import plugin
 
-from ostorlab import docker_updater
-from ostorlab import pypi_updater
 from ostorlab.apis.runners import runner as base_runner
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.runtimes.local import snapshot

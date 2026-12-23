@@ -13,14 +13,14 @@ import httpx
 import tenacity
 from docker.models import services
 
-from ostorlab import docker_updater
-from ostorlab import pypi_updater
 from ostorlab.apis import scan_update_state
 from ostorlab.apis import scanner_config
 from ostorlab.apis import scans_discover
 from ostorlab.apis.runners import authenticated_runner
 from ostorlab.apis.runners import runner as base_runner
 from ostorlab.apis.runners import scanner_runner
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.runtimes import definitions
 from ostorlab.runtimes.local import runtime as local_runtime
 from ostorlab.scanner import callbacks

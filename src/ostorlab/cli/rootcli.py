@@ -11,8 +11,8 @@ import docker
 from docker import errors as docker_errors
 
 from ostorlab import configuration_manager
-from ostorlab import docker_updater
-from ostorlab import pypi_updater
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.cli import console as cli_console
 from ostorlab.cli import types as cli_types
 

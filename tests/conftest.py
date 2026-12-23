@@ -20,8 +20,6 @@ from pytest_mock import plugin
 from werkzeug import test as werkzeug_test
 
 import ostorlab
-from ostorlab import docker_updater
-from ostorlab import pypi_updater
 from ostorlab.agent import definitions as agent_definitions
 from ostorlab.agent.message import message as agent_message
 from ostorlab.agent.mixins import agent_report_vulnerability_mixin
@@ -41,6 +39,8 @@ from ostorlab.assets import ios_store as ios_store_asset
 from ostorlab.assets import ipv4 as ipv4_asset
 from ostorlab.assets import ipv6 as ipv6_asset
 from ostorlab.assets import link as link_asset
+from ostorlab.auto_update import docker_updater
+from ostorlab.auto_update import pypi_updater
 from ostorlab.runtimes import definitions as runtime_definitions
 from ostorlab.runtimes.local import scan_state
 from ostorlab.runtimes.local.models import models
@@ -1768,7 +1768,9 @@ def scan_run_cli_runner(mocker: plugin.MockerFixture) -> testing.CliRunner:
 @pytest.fixture
 def installed_version(mocker: plugin.MockerFixture) -> None:
     """Pin the installed ostorlab version (oxo tool)."""
-    mocker.patch("ostorlab.pypi_updater.metadata.version", return_value="2.25.15")
+    mocker.patch(
+        "ostorlab.auto_update.pypi_updater.metadata.version", return_value="2.25.15"
+    )
 
 
 @pytest.fixture
