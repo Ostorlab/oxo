@@ -220,12 +220,13 @@ def testCheckAccount_whenTheScanningEngineKnowsTheKey_saysTheScannerIsRegistered
     )
 
 
+@pytest.mark.parametrize("status_code", [401, 403])
 def testCheckAccount_whenTheScanningEngineRefusesTheKey_returnsError(
-    mocker: plugin.MockerFixture, _scanning_engine: Any
+    mocker: plugin.MockerFixture, _scanning_engine: Any, status_code: int
 ) -> None:
     _mock_response(mocker, _CAN_RUN)
     _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
-        "Response status code is 401", status_code=401
+        f"Response status code is {status_code}", status_code=status_code
     )
 
     result = account_check.check_account(CONTEXT)
@@ -332,10 +333,6 @@ def testCheckAccount_whenTheScanningEngineDoesNotAnswerTheProbe_returnsWarningWi
             "the connection is refused",
         ),
         (httpx.ConnectError(""), "could not connect"),
-        (
-            httpx.ConnectError("[Errno 111] Connection refused"),
-            "the connection is refused",
-        ),
         (
             ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
             "Unknown scheme for proxy URL URL('ftp://proxy:3128')",
