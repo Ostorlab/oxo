@@ -35,7 +35,7 @@ def testRunChecks_whenOneCheckCrashes_reportsItAsErrorAndRunsTheOthers() -> None
     assert results[0].summary == "could not run: RuntimeError boom"
     assert (
         results[0].fix
-        == "Send the output of oxo -d scanner doctor to Ostorlab support."
+        == "Send the output of oxo -d scanner doctor --api-key <key> --scanner-id <id> to Ostorlab support."
     )
     assert results[1].status == check.Status.OK
 
