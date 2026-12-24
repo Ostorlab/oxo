@@ -75,10 +75,16 @@ def testOstorlabScanResumeCLI_whenDockerFailsToStartTheScan_reportsTheScanIsStil
     assert "it is still paused" in result.output
 
 
-def testOstorlabScanResumeCLI_whenRuntimeIsNotLocal_raisesUsageError() -> None:
+def testOstorlabScanResumeCLI_whenRuntimeIsNotLocal_raisesUsageError(
+    mocker: plugin.MockerFixture,
+) -> None:
     """Only the local runtime can resume a scan."""
+    mocker.patch(
+        "ostorlab.runtimes.registry.select_runtime", return_value=mocker.MagicMock()
+    )
+
     result = CliRunner().invoke(
-        rootcli.rootcli, ["scan", "--runtime=cloud", "resume", "4"]
+        rootcli.rootcli, ["scan", "--runtime=litelocal", "resume", "4"]
     )
 
     assert result.exit_code != 0

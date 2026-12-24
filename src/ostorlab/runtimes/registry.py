@@ -6,7 +6,6 @@ import typing
 
 from ostorlab import exceptions
 from ostorlab.runtimes import runtime
-from ostorlab.runtimes.cloud import runtime as cloud_runtime
 from ostorlab.runtimes.lite_local import runtime as lite_local_runtime
 from ostorlab.runtimes.local import runtime as local_runtime
 
@@ -32,7 +31,5 @@ def select_runtime(
         return local_runtime.LocalRuntime(*args, **kwargs)
     elif runtime_type == "litelocal":
         return lite_local_runtime.LiteLocalRuntime(*args, **kwargs)
-    elif runtime_type == "cloud":
-        return cloud_runtime.CloudRuntime(*args, **kwargs)
     else:
         raise RuntimeNotFoundError(f"runtime type {runtime_type} not found")

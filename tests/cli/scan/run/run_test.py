@@ -82,9 +82,6 @@ def testRunScanCLI_WhenNoConnection_ShowError(mocker: plugin.MockerFixture) -> N
     Should show list of available commands (assets) and exit with error exit_code = 2.
     """
     mocker.patch("time.sleep")
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
-    )
     mocker.patch("ostorlab.runtimes.local.LocalRuntime.__init__", return_value=None)
     mocker.patch(
         "ostorlab.runtimes.local.LocalRuntime.install",
@@ -173,148 +170,6 @@ def testRunScanCLI_whenValidAgentsAreProvidedWithNoAsset_ShowSpecifySubCommandEr
     assert result.exit_code == 2
 
 
-def testScanRunCloudRuntime_whenValidArgsAreProvided_CreatesAgGrAssetAndScan(
-    mocker: plugin.MockerFixture,
-) -> None:
-    """Unittest oxo scan run in cloud runtime with all valid options and arguments.
-    Should send api requests for creating Agent group, asset & scan.
-    And displays Scan created successfully.
-    """
-
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
-    )
-
-    api_ubjson_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute_ubjson_request"
-    )
-
-    api_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
-    )
-    agent_details_reponse = {
-        "data": {
-            "agent": {
-                "name": "nmap",
-                "gitLocation": "https://github.com/Ostorlab/agent_whatweb",
-                "yamlFileLocation": "ostorlab.yaml",
-                "dockerLocation": "ostorlab.store/agents/agent_5448_nmap",
-                "access": "PUBLIC",
-                "listable": True,
-                "key": "agent/ostorlab/nmap",
-                "versions": {"versions": [{"version": "0.1.12"}]},
-            }
-        }
-    }
-
-    agent_group_response = {"data": {"publishAgentGroup": {"agentGroup": {"id": "1"}}}}
-    asset_response = {"data": {"createAsset": {"asset": {"id": 1}}}}
-    scan_response = {"data": {"createAgentScan": {"scan": {"id": 1}}}}
-    api_responses = [
-        agent_details_reponse,
-        asset_response,
-        scan_response,
-    ]
-    api_ubjson_responses = [
-        agent_group_response,
-    ]
-
-    api_requests.side_effect = api_responses
-    api_ubjson_requests.side_effect = api_ubjson_responses
-
-    runner = CliRunner()
-    result = runner.invoke(
-        rootcli.rootcli,
-        [
-            "scan",
-            "--runtime=cloud",
-            "run",
-            "--agent=agent/ostorlab/nmap",
-            "--title=scan1",
-            "ip",
-            "127.0.0.1",
-        ],
-    )
-
-    assert result.exception is None
-    api_requests.assert_called()
-    assert "Scan created successfully" in result.output
-
-
-def testScanRunCloudRuntime_whenValidMultipleLinksGiven_CreatesAgGrAssetAndScan(
-    mocker: plugin.MockerFixture,
-) -> None:
-    """Unittest oxo scan run in cloud runtime with multiple links.
-    Should send api requests for creating Agent group, asset & scan.
-    And displays Scan created successfully.
-    """
-
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
-    )
-
-    api_ubjson_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute_ubjson_request"
-    )
-
-    api_requests = mocker.patch(
-        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
-    )
-    agent_details_reponse = {
-        "data": {
-            "agent": {
-                "name": "whatweb",
-                "gitLocation": "https://github.com/Ostorlab/agent_whatweb",
-                "yamlFileLocation": "ostorlab.yaml",
-                "dockerLocation": "ostorlab.store/agents/agent_5448_whatweb",
-                "access": "PUBLIC",
-                "listable": True,
-                "key": "agent/ostorlab/whatweb",
-                "versions": {"versions": [{"version": "0.1.12"}]},
-            }
-        }
-    }
-
-    agent_group_response = {"data": {"publishAgentGroup": {"agentGroup": {"id": "1"}}}}
-    asset_response = {"data": {"createAsset": {"asset": {"id": 1}}}}
-    scan_response = {"data": {"createAgentScan": {"scan": {"id": 1}}}}
-    api_responses = [
-        agent_details_reponse,
-        asset_response,
-        scan_response,
-    ]
-    api_ubjson_responses = [
-        agent_group_response,
-    ]
-
-    api_requests.side_effect = api_responses
-    api_ubjson_requests.side_effect = api_ubjson_responses
-    runner = CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli,
-        [
-            "scan",
-            "--runtime=cloud",
-            "run",
-            "--agent=agent1 --agent=agent2",
-            "link",
-            "--url",
-            "https://ostorlab.co",
-            "--method",
-            "GET",
-            "--url",
-            "https://ostorlab.ma",
-            "--method",
-            "GET",
-        ],
-    )
-
-    assert result.exception is None
-    api_requests.assert_called()
-    assert "Scan created successfully" in result.output
-
-
 def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -342,7 +197,7 @@ def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(
     assert "Sub-command ip specified with --no-asset flag." in result.output
 
 
-def testScanRunCloudRuntime_whenRuntimeRaisesException_showsErrorMessage(
+def testScanRunLocalRuntime_whenRuntimeRaisesException_showsErrorMessage(
     mocker: plugin.MockerFixture,
 ) -> None:
     """Test error message shown when runtime fails and exits gracefully."""
@@ -381,7 +236,7 @@ def testScanRunLocalRuntime_whenIInvalidYamlAgentGroupDefinition_showsErrorMessa
         rootcli.rootcli,
         [
             "scan",
-            "--runtime=cloud",
+            "--runtime=local",
             "run",
             "-g",
             str(invalid_agent_group),
@@ -1347,3 +1202,16 @@ def testRunScan_whenEndpointUrlIsInvalid_exitsWithUsageError(
     assert result.exit_code == 2
     mock_get_details.assert_not_called()
     mock_install.assert_not_called()
+
+
+def testScanRun_whenInvalidRuntimeProvided_listsSupportedRuntimes() -> None:
+    """Runtimes other than the removed cloud runtime keep the usual invalid choice error."""
+    runner = CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli,
+        ["scan", "--runtime=unknown", "run", "--agent=agent1", "ip", "8.8.8.8"],
+    )
+
+    assert result.exit_code == 2
+    assert "'unknown' is not one of 'local', 'litelocal'.\n" in result.output
