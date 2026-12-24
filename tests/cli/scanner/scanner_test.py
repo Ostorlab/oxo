@@ -851,6 +851,7 @@ def testScannerCommandInvocation_whenCredentialMissing_forwardsNoCredential(
     assert _forwarded_logging_credential(start_scanner_mock) is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
 def testScannerCommandInvocation_always_savesTheScannerForTheDoctor(
     mocker: plugin.MockerFixture, _save_credentials_mock: Any
 ) -> None:

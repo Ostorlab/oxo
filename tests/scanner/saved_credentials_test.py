@@ -2,7 +2,9 @@
 
 import pathlib
 import stat
+import sys
 
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.scanner import saved_credentials
@@ -15,6 +17,9 @@ def _use_dir(mocker: plugin.MockerFixture, tmp_path: pathlib.Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no Unix file permissions"
+)
 def testSave_always_writesAFileOnlyItsUserCanRead(
     mocker: plugin.MockerFixture, tmp_path: pathlib.Path
 ) -> None:
