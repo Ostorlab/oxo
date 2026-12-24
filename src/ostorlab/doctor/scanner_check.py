@@ -19,7 +19,7 @@ _RUN_FIX = (
 )
 _IN_CONTAINER_FIX = (
     "To check that the scanner runs, run the doctor on the machine, "
-    "or in the scanner's container: docker exec <container> oxo scanner doctor."
+    "or in the scanner's container: docker exec <container> oxo doctor --scanner-id <scanner-id>."
 )
 
 
