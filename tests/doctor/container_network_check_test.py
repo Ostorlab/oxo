@@ -540,6 +540,26 @@ def testCheckContainerNetwork_whenAnOstorlabAndAThirdPartyServiceAreBlockedForCo
     assert result.status == check.Status.ERROR
 
 
+def testCheckContainerNetwork_whenATargetSharesAHostWithABlockedThirdPartyService_returnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
+        return_value={
+            "Agent tools and exploits (GitHub) (third party)": "https://github.com/",
+        },
+    )
+    target = "https://github.com/org/repo"
+    _mock_probes(mocker, container_blocked={"https://github.com/", target})
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(target,))
+    )
+
+    assert result.status == check.Status.ERROR
+    assert "github.com:443" in (result.fix or "")
+
+
 def testCheckContainerNetwork_always_probesFromAScanNetwork(
     mocker: plugin.MockerFixture,
 ) -> None:

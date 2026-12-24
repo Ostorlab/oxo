@@ -317,8 +317,15 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             fix=fix,
         )
 
+    # Owner per probed URL, not per address: a target can share a host with a third-party service, e.g. github.com.
+    third_party_urls = {
+        service.url
+        for service in ostorlab_services_check.list_services(context)
+        if service.owner == ostorlab_services_check.Owner.THIRD_PARTY
+    } - set(target_urls)
     blocked_for_containers: list[str] = []
     not_resolved_for_containers: list[str] = []
+    required_blocked: list[str] = []
     unreachable_targets = []
     reachable = 0
     for name, url in urls.items():
@@ -350,6 +357,8 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             # Two endpoints can share a host, e.g. a custom API and scanner API: name it once in the fix.
             if network.host_port(url) not in failures:
                 failures.append(network.host_port(url))
+            if url not in third_party_urls:
+                required_blocked.append(network.host_port(url))
             details.append(
                 f"✗ {name}: reachable from this machine, not from a container ({container_error})"
             )
@@ -415,20 +424,10 @@ def check_container_network(context: check.Context) -> check.CheckResult:
     blocked_count = len(blocked_for_containers) + len(not_resolved_for_containers)
     if blocked_count > 0:
         # Like the Ostorlab services check: a blocked third-party service only weakens some agents, a warning.
-        third_party_addresses = {
-            service.address
-            for service in ostorlab_services_check.list_services(context)
-            if service.owner == ostorlab_services_check.Owner.THIRD_PARTY
-        }
-        ostorlab_blocked = [
-            address
-            for address in blocked_for_containers + not_resolved_for_containers
-            if address not in third_party_addresses
-        ]
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR
-            if len(ostorlab_blocked) > 0
+            if len(required_blocked) > 0
             else check.Status.WARNING,
             summary=f"{_format_addresses(blocked_count)} reachable from this machine but not from containers",
             details=details,
