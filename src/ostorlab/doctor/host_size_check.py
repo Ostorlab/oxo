@@ -5,6 +5,7 @@ import math
 import psutil
 
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 
 NAME = "Host size"
 GIB = 1024**3
@@ -30,7 +31,7 @@ def check_host_size(context: check.Context) -> check.CheckResult:
             name=NAME,
             status=check.Status.WARNING,
             summary="could not read the CPUs and memory",
-            details=[str(e) or type(e).__name__],
+            details=[network.describe(e)],
             fix="Check the CPUs and memory of the machine by hand: nproc and free -h.",
         )
     # Truncated like the disk check: rounding up would show 29 GB for 28.6 GB, a warning that looks wrong.

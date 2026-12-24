@@ -1,6 +1,7 @@
 """Run the doctor checks and collect their results."""
 
 import logging
+import sys
 from collections.abc import Sequence
 
 from ostorlab.doctor import account_check
@@ -25,6 +26,15 @@ DEFAULT_CHECKS: list[check.Check] = [
 ]
 
 
+def _get_display_name(run_check: check.Check) -> str:
+    """The name the check reports under, e.g. Host size, from the NAME of its module."""
+    module = sys.modules.get(getattr(run_check, "__module__", ""))
+    name = getattr(module, "NAME", None)
+    if isinstance(name, str) is True:
+        return str(name)
+    return str(getattr(run_check, "__name__", type(run_check).__name__))
+
+
 def run_checks(
     context: check.Context | None = None,
     checks: Sequence[check.Check] | None = None,
@@ -40,7 +50,7 @@ def run_checks(
         checks = DEFAULT_CHECKS
     results = []
     for run_check in checks:
-        name = getattr(run_check, "__name__", type(run_check).__name__)
+        name = _get_display_name(run_check)
         try:
             result = run_check(context)
             if result is not None:
@@ -49,16 +59,14 @@ def run_checks(
         except Exception as e:
             # Debug only: the root logger writes to stdout, where a traceback would break the --json output.
             logger.debug("Doctor check %s crashed.", name, exc_info=True)
-            message = str(e)
-            if len(message) == 0:
-                # e.g. AssertionError() or KeyError() carry no message.
-                message = type(e).__name__
+            # e.g. AssertionError() or KeyError() carry no message.
+            reason = f"{type(e).__name__} {e}".strip()
             results.append(
                 check.CheckResult(
                     name=name,
                     status=check.Status.ERROR,
-                    summary="the check could not run",
-                    details=[message],
+                    summary=f"could not run: {reason}",
+                    fix="Send the output of oxo -d scanner doctor to Ostorlab support.",
                 )
             )
     return results
