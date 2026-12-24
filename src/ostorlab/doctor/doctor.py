@@ -1,7 +1,6 @@
 """Run the doctor checks and collect their results."""
 
 import logging
-import sys
 from collections.abc import Sequence
 
 from ostorlab.doctor import account_check
@@ -10,7 +9,6 @@ from ostorlab.doctor import container_network_check
 from ostorlab.doctor import disk_check
 from ostorlab.doctor import docker_check
 from ostorlab.doctor import host_size_check
-from ostorlab.doctor import logs_check
 from ostorlab.doctor import ostorlab_services_check
 from ostorlab.doctor import scanner_check
 
@@ -24,17 +22,7 @@ DEFAULT_CHECKS: list[check.Check] = [
     host_size_check.check_host_size,
     ostorlab_services_check.check_ostorlab_services,
     container_network_check.check_container_network,
-    logs_check.check_logs,
 ]
-
-
-def _get_display_name(run_check: check.Check) -> str:
-    """The name the check reports under, e.g. Host size, from the NAME of its module."""
-    module = sys.modules.get(getattr(run_check, "__module__", ""))
-    name = getattr(module, "NAME", None)
-    if isinstance(name, str) is True:
-        return str(name)
-    return str(getattr(run_check, "__name__", type(run_check).__name__))
 
 
 def run_checks(
@@ -52,7 +40,7 @@ def run_checks(
         checks = DEFAULT_CHECKS
     results = []
     for run_check in checks:
-        name = _get_display_name(run_check)
+        name = getattr(run_check, "__name__", type(run_check).__name__)
         try:
             result = run_check(context)
             if result is not None:
@@ -61,14 +49,16 @@ def run_checks(
         except Exception as e:
             # Debug only: the root logger writes to stdout, where a traceback would break the --json output.
             logger.debug("Doctor check %s crashed.", name, exc_info=True)
-            # e.g. AssertionError() or KeyError() carry no message.
-            reason = f"{type(e).__name__} {e}".strip()
+            message = str(e)
+            if len(message) == 0:
+                # e.g. AssertionError() or KeyError() carry no message.
+                message = type(e).__name__
             results.append(
                 check.CheckResult(
                     name=name,
                     status=check.Status.ERROR,
-                    summary=f"could not run: {reason}",
-                    fix="Send the output of oxo -d scanner doctor to Ostorlab support.",
+                    summary="the check could not run",
+                    details=[message],
                 )
             )
     return results

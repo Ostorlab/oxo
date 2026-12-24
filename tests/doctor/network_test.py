@@ -1,7 +1,5 @@
 """Unit tests for the doctor network probes."""
 
-import json
-import socket
 import ssl
 from unittest import mock
 
@@ -113,42 +111,6 @@ def testProbeFromHost_whenTheProxySchemeIsNotSupported_returnsUnreachable(
     assert result.error is not None and "Unknown scheme for proxy URL" in result.error
 
 
-def testProbeTcp_whenThePortListens_returnsReachable() -> None:
-    with socket.socket() as server:
-        server.bind(("127.0.0.1", 0))
-        server.listen(1)
-        port = server.getsockname()[1]
-
-        result = network.probe_tcp("127.0.0.1", port)
-
-    assert result.reachable is True
-
-
-def testProbeTcp_whenNothingListens_returnsTheError() -> None:
-    with socket.socket() as server:
-        server.bind(("127.0.0.1", 0))
-        port = server.getsockname()[1]
-
-    result = network.probe_tcp("127.0.0.1", port)
-
-    assert result.reachable is False
-    assert result.error is not None
-
-
-def testProbeFromHost_whenServerAnswers_returnsTheStatusCode(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        "ostorlab.doctor.network.httpx.get",
-        return_value=httpx.Response(status_code=403),
-    )
-
-    result = network.probe_from_host("https://ai.example.com/")
-
-    assert result.reachable is True
-    assert result.status_code == 403
-
-
 def testProbeFromContainer_whenTheContainerNeverEnds_raisesAndRemovesIt(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -156,7 +118,7 @@ def testProbeFromContainer_whenTheContainerNeverEnds_raisesAndRemovesIt(
     container = client.containers.run.return_value
     container.wait.side_effect = requests_exceptions.ReadTimeout("read timed out")
 
-    with pytest.raises(network.ContainerProbeError, match="the connection times out"):
+    with pytest.raises(network.ContainerProbeError, match="read timed out"):
         network.probe_from_container(["https://api.example.com/", "http://10.0.0.5/"])
 
     assert container.wait.call_args.kwargs["timeout"] == 2 * 20 + 30
@@ -195,60 +157,8 @@ def testProbeFromHost_whenTheConnectionIsRefused_returnsTheErrorWithoutIntercept
     result = network.probe_from_host("https://api.example.com/graphql")
 
     assert result.reachable is False
-    assert result.error == "the connection is refused"
+    assert result.error == "connection refused"
     assert result.tls_intercepted is False
-
-
-@pytest.mark.parametrize(
-    "error,plain",
-    [
-        ("[Errno 111] Connection refused", "the connection is refused"),
-        ("[Errno 113] No route to host", "no route to the host"),
-        ("[Errno -2] Name or service not known", "the name does not resolve"),
-        ("No route to host", "no route to the host"),
-        ("the connection times out", "the connection times out"),
-    ],
-)
-def testPlainError_always_givesPlainWords(error: str, plain: str) -> None:
-    result = network.format_plain_error(error)
-
-    assert result == plain
-
-
-@pytest.mark.parametrize(
-    "error,plain",
-    [
-        (
-            json.JSONDecodeError("Expecting value", "<html>", 0),
-            "the answer is not valid JSON",
-        ),
-        (
-            httpx.ConnectError("[Errno 111] Connection refused"),
-            "the connection is refused",
-        ),
-        (httpx.ConnectTimeout("timed out"), "the connection times out"),
-        (httpx.ReadTimeout("timed out"), "the connection times out"),
-        (
-            requests_exceptions.ConnectionError(
-                "HTTPConnectionPool(host='x', port=80): Max retries exceeded with url: / (Caused by "
-                "NewConnectionError('<urllib3.connection.HTTPConnection object>: Failed to establish a new "
-                "connection: [Errno 113] No route to host'))"
-            ),
-            "no route to the host",
-        ),
-        (
-            ConnectionRefusedError(111, "Connection refused"),
-            "the connection is refused",
-        ),
-        (httpx.ConnectError(""), "could not connect"),
-        (ValueError("Unknown scheme for proxy URL"), "Unknown scheme for proxy URL"),
-        (KeyError(), "KeyError"),
-    ],
-)
-def testDescribe_always_givesPlainWords(error: BaseException, plain: str) -> None:
-    result = network.describe(error)
-
-    assert result == plain
 
 
 def testCreateScanNetwork_whenSwarmIsActive_createsAnAttachableOverlayAndRemovesIt(

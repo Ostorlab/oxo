@@ -19,6 +19,7 @@ ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
 _DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx-")
 # Docker pulls images from the machine, not from a container: Docker Hub is tested by the Ostorlab services check.
+# Compared by host:port: the platform lists them as https://host:443/, not with these paths.
 _MACHINE_ONLY_ADDRESSES = {
     network.host_port(url)
     for url in (
@@ -146,17 +147,6 @@ def _parse_target_url(target: str) -> str | None:
     return url
 
 
-def _parse_scheme(target: str) -> str:
-    """The scheme written in the target, empty without one."""
-    if "://" not in target:
-        return ""
-    return target.split("://", 1)[0].lower()
-
-
-def _format_addresses(count: int) -> str:
-    return f"{count} address{'' if count == 1 else 'es'}"
-
-
 def _overlap_network_names(overlaps: list[str], prefix: str) -> list[str]:
     """The network names of the overlap lines that start with prefix. Docker network names have no spaces."""
     names = [
@@ -219,13 +209,6 @@ def _probe_from_container_with_retry(
     return results
 
 
-def _probe_from_host(url: str) -> network.ProbeResult:
-    if url.startswith("tcp://") is True:
-        host, _, port = url.removeprefix("tcp://").rpartition(":")
-        return network.probe_tcp(host, int(port))
-    return network.probe_from_host(url)
-
-
 def _find_host_proxy() -> str | None:
     """The first proxy variable set on this machine, None without one."""
     return next(
@@ -234,28 +217,20 @@ def _find_host_proxy() -> str | None:
 
 
 def check_container_network(context: check.Context) -> check.CheckResult:
-    """Reach the services the scans use and the targets from a container, and compare with the machine when one fails."""
+    """Reach the Ostorlab APIs and the targets from a container, and compare with the machine when one fails."""
     details = []
     invalid_targets = []
-    skipped_targets = []
     target_urls = []
     for target in context.targets:
         target_url = _parse_target_url(target)
-        if target_url is not None:
-            target_urls.append(target_url)
-        elif _parse_scheme(target) not in ("", "http", "https"):
-            skipped_targets.append(target)
-            details.append(
-                f"! Target {target}: not checked, only http and https targets are checked"
-            )
-        else:
+        if target_url is None:
             invalid_targets.append(target)
             details.append(f"✗ Target {target}: not a URL")
+        else:
+            target_urls.append(target_url)
     urls = {
         name: url
-        for name, url in ostorlab_services_check.list_container_endpoints(
-            context
-        ).items()
+        for name, url in ostorlab_services_check.endpoints(context).items()
         if network.host_port(url) not in _MACHINE_ONLY_ADDRESSES
     }
     for url in target_urls:
@@ -336,7 +311,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
                 f"✗ {name}: not reachable from a container ({container_error})"
             )
             continue
-        host_result = _probe_from_host(url)
+        host_result = network.probe_from_host(url)
         if host_result.reachable is True or host_result.tls_intercepted is True:
             # The machine resolves the name, e.g. from /etc/hosts or a VPN DNS, Docker's DNS does not.
             failures = (
@@ -414,7 +389,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         return check.CheckResult(
             name=NAME,
             status=check.Status.ERROR,
-            summary=f"{_format_addresses(blocked_count)} reachable from this machine but not from containers",
+            summary=f"{blocked_count} address(es) reachable from this machine but not from containers",
             details=details,
             fix=" ".join(fixes),
         )
@@ -426,15 +401,10 @@ def check_container_network(context: check.Context) -> check.CheckResult:
             details=details,
             fix=" ".join(fixes),
         )
-    summary = f"{_format_addresses(reachable)} reachable from containers"
+    summary = f"{reachable} addresses reachable from containers"
     if reachable < len(urls):
         # The others are not reachable at all: the Ostorlab services check reports them.
-        summary = (
-            f"{reachable} of {_format_addresses(len(urls))} reachable from containers"
-        )
-    if len(skipped_targets) > 0:
-        # The details of an OK result are not shown: say it in the summary.
-        summary += f", {', '.join(skipped_targets)} not checked (only http and https targets are)"
+        summary = f"{reachable} of {len(urls)} addresses reachable from containers"
     if on_default_network is True:
         # The details of an OK result are not shown: say it in the summary.
         summary += ", tested from Docker's default network, not a scan network"
