@@ -11,6 +11,7 @@ from ostorlab.apis.runners import authenticated_runner
 from ostorlab.doctor import check
 from ostorlab.doctor import container_network_check
 from ostorlab.doctor import network
+from ostorlab.doctor import ostorlab_services_check
 
 _MODULE = "ostorlab.doctor.container_network_check"
 TARGET = "https://intranet.example.com/"
@@ -23,6 +24,15 @@ def _mock_scan_network(mocker: plugin.MockerFixture) -> None:
     mocker.patch(
         f"{_MODULE}.network.create_scan_network",
         side_effect=lambda: contextlib.nullcontext(SCAN_NETWORK),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _mock_services(mocker: plugin.MockerFixture) -> None:
+    """Only the Ostorlab endpoints, to keep the counts small."""
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
+        side_effect=ostorlab_services_check.endpoints,
     )
 
 
@@ -266,7 +276,7 @@ def testCheckContainerNetwork_whenATargetHasNoScheme_probesItOverHttps(
 
 @pytest.mark.parametrize(
     "target",
-    ["ftp://files.example.com", "https://example.com:bad", "https://[::1"],
+    ["https://example.com:bad", "https://[::1"],
 )
 def testCheckContainerNetwork_whenATargetIsNotAUrl_reportsItWithoutProbingIt(
     mocker: plugin.MockerFixture, target: str
@@ -436,6 +446,39 @@ def testHostRoutes_withACompanyVxlanInterface_keepsItsRoute(
     assert result == [ipaddress.IPv4Network("10.10.0.0/16")]
 
 
+def testCheckContainerNetwork_withAnFtpTarget_saysOnlyHttpTargetsAreChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker)
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=("ftp://files.example.com",))
+    )
+
+    assert result.status == check.Status.OK
+    assert result.summary == (
+        "2 addresses reachable from containers, ftp://files.example.com not checked "
+        "(only http and https targets are)"
+    )
+    assert result.details[0] == (
+        "! Target ftp://files.example.com: not checked, only http and https targets are checked"
+    )
+
+
+def testCheckContainerNetwork_whenOneAddressIsBlockedForContainers_saysAddressInTheSingular(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, container_blocked={TARGET})
+
+    result = container_network_check.check_container_network(
+        check.Context(targets=(TARGET,))
+    )
+
+    assert result.summary == (
+        "1 address reachable from this machine but not from containers"
+    )
+
+
 def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -450,6 +493,31 @@ def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
     result = container_network_check._read_host_routes()
 
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
+
+
+def testCheckContainerNetwork_withThePlatformList_probesItsHostsFromAContainer(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
+        return_value={
+            "Ostorlab API": "https://api.ostorlab.co:443/",
+            "Exploit feed (third party)": "https://feed.example.com:443/",
+        },
+    )
+    _mock_probes(mocker, container_blocked={"https://feed.example.com:443/"})
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.ERROR
+    assert "✓ Ostorlab API" in result.details
+    assert any(
+        detail.startswith(
+            "✗ Exploit feed (third party): reachable from this machine, not from a container"
+        )
+        for detail in result.details
+    )
+    assert "feed.example.com:443" in (result.fix or "")
 
 
 def testCheckContainerNetwork_always_probesFromAScanNetwork(
@@ -714,6 +782,26 @@ def testCheckContainerNetwork_whenTestContainerCannotRunAndANetworkOverlaps_stil
         in result.details
     )
     assert "default-address-pools" in (result.fix or "")
+
+
+def testCheckContainerNetwork_withDockerHubFromThePlatformList_leavesItToTheMachine(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
+        return_value={
+            "Ostorlab API": "https://api.ostorlab.co:443/",
+            "Docker Hub registry": "https://registry-1.docker.io:443/",
+            "Docker Hub authentication": "https://auth.docker.io:443/",
+            "Docker Hub downloads": "https://production.cloudflare.docker.com:443/",
+        },
+    )
+    probe = _mock_probes(mocker)
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert probe.call_args_list[0].args[0] == ["https://api.ostorlab.co:443/"]
+    assert result.summary == "1 address reachable from containers"
 
 
 def testCheckContainerNetwork_whenRunInAContainerAndAnApiIsBlocked_returnsWarning(
