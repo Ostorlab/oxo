@@ -51,6 +51,7 @@ def testCheckDocker_whenSwarmManagerActive_returnsOk(
 
     assert result.status == check.Status.OK
     assert result.summary == "Docker 27.3.1, swarm mode active"
+    assert result.details == []
 
 
 def testCheckDocker_whenDockerNotInstalled_returnsErrorWithInstallFix(
@@ -155,18 +156,33 @@ def testCheckDocker_whenNodeIsSwarmWorker_returnsError(
     assert result.summary == "Docker 27.3.1, this node is not a swarm manager"
 
 
+@pytest.mark.parametrize(
+    "message,detail",
+    [
+        ("socket closed", "socket closed"),
+        (
+            (
+                "Error while fetching server API version: HTTPConnectionPool(host='localhost', port=2375): "
+                "Max retries exceeded with url: /version (Caused by NewConnectionError("
+                "'<urllib3.connection.HTTPConnection object at 0x7f0>: Failed to establish a new connection: "
+                "[Errno 111] Connection refused'))"
+            ),
+            "the connection is refused",
+        ),
+    ],
+)
 def testCheckDocker_whenInfoFails_returnsErrorWithDetail(
-    mocker: plugin.MockerFixture,
+    mocker: plugin.MockerFixture, message: str, detail: str
 ) -> None:
     _mock_requirements(mocker)
     client = mocker.MagicMock()
-    client.info.side_effect = errors.DockerException("socket closed")
+    client.info.side_effect = errors.DockerException(message)
     mocker.patch("ostorlab.doctor.docker_check.docker.from_env", return_value=client)
 
     result = docker_check.check_docker(check.Context())
 
     assert result.status == check.Status.ERROR
-    assert result.details == ["socket closed"]
+    assert result.details == [detail]
 
 
 def testCheckDocker_whenDockerDoesNotAnswer_returnsError(
