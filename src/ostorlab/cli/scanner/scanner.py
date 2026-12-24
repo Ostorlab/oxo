@@ -40,7 +40,6 @@ from ostorlab.cli import console as cli_console
 from ostorlab.cli import input_validators
 from ostorlab.cli.rootcli import rootcli
 from ostorlab.runtimes import definitions
-from ostorlab.scanner import saved_credentials
 from ostorlab.scanner import scan_handler
 from ostorlab.utils import ip
 from ostorlab.utils import scanner_state_reporter
@@ -282,15 +281,6 @@ def scanner(
         )
     snapshot_settings = _load_snapshot_settings(
         snapshot_bucket, snapshot_service_account
-    )
-    # After the option checks: a rejected command must not replace the scanner that runs on this machine.
-    saved_credentials.save(
-        saved_credentials.SavedCredentials(
-            scanner_id=scanner_id,
-            api_key=api_key,
-            api_url=api_url,
-            scanner_url=scanner_url,
-        )
     )
     scanner_log_file = log_file if persist_logs is True else None
     scanner_log_level = logging.getLevelNamesMapping()[log_level.upper()]

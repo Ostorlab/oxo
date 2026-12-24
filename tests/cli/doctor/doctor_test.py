@@ -9,18 +9,10 @@ from pytest_mock import plugin
 
 from ostorlab.cli import rootcli
 from ostorlab.doctor import check
-from ostorlab.scanner import saved_credentials
 
 # The package exposes the click command under the same name as the module.
 doctor_cli = importlib.import_module("ostorlab.cli.doctor.doctor")
 _RUN_CHECKS = "ostorlab.cli.doctor.doctor.doctor_runner.run_checks"
-_LOAD = "ostorlab.cli.doctor.doctor.saved_credentials.load"
-
-
-@pytest.fixture(autouse=True)
-def _no_saved_scanner(mocker: plugin.MockerFixture) -> None:
-    """Never read the scanner saved on the machine running the tests."""
-    mocker.patch(_LOAD, return_value=None)
 
 
 def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
@@ -146,58 +138,33 @@ def testDoctor_withOptions_passesThemToTheChecks(
     assert context.scanner_url == "https://scanner.example.com/graphql"
 
 
-def testDoctor_whenAScannerWasStartedOnThisMachine_checksItWithItsSavedKey(
+def testDoctor_withoutScannerId_saysOnlyTheMachineIsChecked(
     mocker: plugin.MockerFixture,
 ) -> None:
-    mocker.patch(
-        _LOAD,
-        return_value=saved_credentials.SavedCredentials(
-            scanner_id="scanner-1",
-            api_key="saved-key",
-            api_url="https://api.example.com/apis/graphql",
-        ),
-    )
     run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
-    runner = click_testing.CliRunner()
-
-    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
-
-    context = run_mock.call_args.args[0]
-    assert result.exit_code == 0
-    assert "Scanner scanner-1" in result.output
-    assert context.scanner_id == "scanner-1"
-    assert context.api_key == "saved-key"
-    assert context.api_url == "https://api.example.com/apis/graphql"
-
-
-def testDoctor_whenAnotherScannerIdIsGiven_doesNotUseTheSavedKey(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        _LOAD,
-        return_value=saved_credentials.SavedCredentials(
-            scanner_id="scanner-1", api_key="saved-key"
-        ),
-    )
-    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
-    runner = click_testing.CliRunner()
-
-    runner.invoke(rootcli.rootcli, ["scanner", "doctor", "--scanner-id", "scanner-2"])
-
-    context = run_mock.call_args.args[0]
-    assert context.scanner_id == "scanner-2"
-    assert context.api_key is None
-
-
-def testDoctor_whenNoScannerOnThisMachine_saysOnlyTheMachineIsChecked(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(_RUN_CHECKS, return_value=[])
     runner = click_testing.CliRunner()
 
     result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
     assert "only the machine is checked" in result.output
+    assert run_mock.call_args.args[0].scanner_id is None
+
+
+def testDoctor_withScannerIdAndApiKey_checksThatScannerWithThatKey(
+    mocker: plugin.MockerFixture,
+) -> None:
+    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli,
+        ["--api-key", "key", "scanner", "doctor", "--scanner-id", "scanner-1"],
+    )
+
+    context = run_mock.call_args.args[0]
+    assert "Scanner scanner-1" in result.output
+    assert context.scanner_id == "scanner-1"
+    assert context.api_key == "key"
 
 
 def testDoctor_withAScannerAndJson_printsOnlyTheResults(
@@ -221,45 +188,6 @@ def testDoctor_withAScannerAndJson_printsOnlyTheResults(
 
     assert result.exit_code == 0
     assert json.loads(result.output) == []
-
-
-def testDoctor_whenAnApiKeyIsGivenForTheSavedScanner_usesTheGivenKey(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        _LOAD,
-        return_value=saved_credentials.SavedCredentials(
-            scanner_id="scanner-1", api_key="saved-key"
-        ),
-    )
-    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
-    runner = click_testing.CliRunner()
-
-    runner.invoke(rootcli.rootcli, ["--api-key", "cli-key", "scanner", "doctor"])
-
-    context = run_mock.call_args.args[0]
-    assert context.scanner_id == "scanner-1"
-    assert context.api_key == "cli-key"
-
-
-def testDoctor_whenTheSavedScannerHasAScannerUrl_usesIt(
-    mocker: plugin.MockerFixture,
-) -> None:
-    mocker.patch(
-        _LOAD,
-        return_value=saved_credentials.SavedCredentials(
-            scanner_id="scanner-1",
-            api_key="saved-key",
-            scanner_url="https://scanner.example.com/graphql",
-        ),
-    )
-    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
-    runner = click_testing.CliRunner()
-
-    runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
-
-    context = run_mock.call_args.args[0]
-    assert context.scanner_url == "https://scanner.example.com/graphql"
 
 
 def testDoctor_withJson_writesTheMarksAsTheyAre(mocker: plugin.MockerFixture) -> None:

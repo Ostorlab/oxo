@@ -12,7 +12,6 @@ from ostorlab.cli import input_validators
 from ostorlab.cli.scanner import scanner as scanner_cli
 from ostorlab.doctor import check
 from ostorlab.doctor import doctor as doctor_runner
-from ostorlab.scanner import saved_credentials
 
 console = cli_console.Console()
 logger = logging.getLogger(__name__)
@@ -66,7 +65,7 @@ def render(results: Sequence[check.CheckResult]) -> None:
 @scanner_cli.scanner.command(name="doctor")
 @click.option(
     "--scanner-id",
-    help="The scanner identifier. Defaults to the scanner last started on this machine by this user.",
+    help="The scanner identifier, to also check the scanner and its key.",
     required=False,
 )
 @click.option(
@@ -107,23 +106,14 @@ def doctor(
 
     It only reports: it always exits with code 0, whatever it finds.
     """
-    saved = saved_credentials.load()
-    if scanner_id is None and saved is not None:
-        scanner_id = saved.scanner_id
-    # A key given with --api-key wins. Otherwise the key the scanner runs with is checked, since it is the one that
-    # must work; without either, the account check falls back to the `oxo auth login` token.
+    # A key given with --api-key wins; without it, the account check falls back to the `oxo auth login` token.
     api_key = (ctx.obj or {}).get("api_key")
-    if api_key is None and saved is not None and saved.scanner_id == scanner_id:
-        api_key = saved.api_key
-    if saved is not None and saved.scanner_id == scanner_id:
-        api_url = api_url or saved.api_url
-        scanner_url = scanner_url or saved.scanner_url
     if as_json is False:
         if scanner_id is None:
             console.print(
                 rich_text.Text(
-                    "No scanner found on this machine for this user: only the machine is checked. Run it as the "
-                    "user that runs the scanner, or pass --scanner-id and --api-key.",
+                    "No scanner ID given: only the machine is checked. Pass --scanner-id, and the scanner key "
+                    "with oxo --api-key, to also check the scanner.",
                     style="yellow",
                 )
             )
