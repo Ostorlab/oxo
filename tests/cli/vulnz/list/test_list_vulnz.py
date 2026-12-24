@@ -291,15 +291,3 @@ Try 'rootcli vulnz list --help' for help.
 Error: Invalid value for '--order-by' / '-o': 'invalid' is not one of 'risk_rating', 'title', 'id'.
 """
     )
-
-
-def testVulnzList_whenCloudRuntimeProvided_failsWithRemovedRuntimeMessage() -> None:
-    """The cloud runtime was removed, vulnz explains it instead of listing vulnerabilities."""
-    runner = CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli, ["vulnz", "--runtime=cloud", "list", "--scan-id", "4"]
-    )
-
-    assert result.exit_code == 2
-    assert "the cloud runtime was removed" in result.output

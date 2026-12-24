@@ -3,7 +3,6 @@
 import click
 
 from ostorlab.cli import input_validators
-from ostorlab.cli import runtime_choice
 from ostorlab.cli.rootcli import rootcli
 from ostorlab.runtimes import registry
 
@@ -11,7 +10,7 @@ from ostorlab.runtimes import registry
 @rootcli.group()
 @click.option(
     "--runtime",
-    type=runtime_choice.RuntimeChoice(),
+    type=click.Choice(["local", "litelocal"]),
     help="""Runtime is in charge of preparing the environment to trigger a scan.\n
                     Specify which runtime to use: \n
                     local: on you local machine\n

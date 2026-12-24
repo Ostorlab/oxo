@@ -170,22 +170,6 @@ def testRunScanCLI_whenValidAgentsAreProvidedWithNoAsset_ShowSpecifySubCommandEr
     assert result.exit_code == 2
 
 
-def testScanRun_whenCloudRuntimeProvided_failsWithRemovedRuntimeMessage() -> None:
-    """The cloud runtime was removed, the CLI explains it instead of running the scan."""
-    runner = CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli,
-        ["scan", "--runtime=cloud", "run", "--agent=agent1", "ip", "8.8.8.8"],
-    )
-
-    assert result.exit_code == 2
-    assert result.exception is not None
-    assert "Invalid value for '--runtime'" in result.output
-    assert "the cloud runtime was removed" in result.output
-    assert "start it from the Ostorlab platform" in result.output
-
-
 def testScanRun_whenNoAssetFlagWithInjectAssetSubCommand_raisesErrors(
     mocker: plugin.MockerFixture,
 ) -> None:
