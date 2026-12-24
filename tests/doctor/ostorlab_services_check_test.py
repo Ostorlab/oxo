@@ -97,6 +97,22 @@ def testCheckOstorlabServices_whenOnlyAThirdPartyIsBlocked_returnsWarning(
     )
 
 
+def testCheckOstorlabServices_whenOnlyThirdPartiesAreBlocked_asksForAccessFromTheDockerNetworks(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.dict(
+        "os.environ", {"HTTPS_PROXY": "http://proxy.corp.example:3128"}, clear=True
+    )
+    _mock_probes(mocker, blocked=("osv.dev", "github.com"))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.fix == (
+        "Allow outbound traffic to github.com:443, api.osv.dev:443 from the scan containers, meaning from the "
+        "Docker networks."
+    )
+
+
 def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -110,7 +126,11 @@ def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
         == "1 Ostorlab service and 1 third-party service not reachable: refused"
     )
     assert result.fix is not None
-    assert "storage.googleapis.com:443, api.osv.dev:443" in result.fix
+    assert "Allow outbound traffic to storage.googleapis.com:443. " in result.fix
+    assert (
+        "Allow outbound traffic to api.osv.dev:443 from the scan containers, meaning from the Docker "
+        "networks." in result.fix
+    )
 
 
 def testCheckOstorlabServices_always_listsTheOstorlabServicesFirst(

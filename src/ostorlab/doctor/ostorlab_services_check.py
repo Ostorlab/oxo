@@ -160,8 +160,14 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
     fixes = []
     not_intercepted = [
         address
-        for address in dict.fromkeys(ostorlab_blocked + third_party_blocked)
+        for address in dict.fromkeys(ostorlab_blocked)
         if address not in intercepted
+    ]
+    # The agents reach the third-party services from the scan containers, which do not get the scanner's proxy.
+    third_party_not_intercepted = [
+        address
+        for address in dict.fromkeys(third_party_blocked)
+        if address not in intercepted and address not in not_intercepted
     ]
     if len(not_intercepted) > 0:
         proxy = _find_proxy_address()
@@ -177,6 +183,11 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
             )
         fixes.append(
             f"Allow outbound traffic to {', '.join(not_intercepted)}. {proxy_fix}"
+        )
+    if len(third_party_not_intercepted) > 0:
+        fixes.append(
+            f"Allow outbound traffic to {', '.join(third_party_not_intercepted)} from the scan containers, "
+            "meaning from the Docker networks."
         )
     if len(intercepted) > 0:
         fixes.append(
