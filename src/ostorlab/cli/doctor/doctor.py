@@ -63,11 +63,8 @@ def render(results: Sequence[check.CheckResult]) -> None:
 
 
 @scanner_cli.scanner.command(name="doctor")
-@click.option(
-    "--scanner-id",
-    help="The scanner identifier, to also check the scanner and its key.",
-    required=False,
-)
+@click.option("--api-key", help="The API key the scanner runs with.", required=True)
+@click.option("--scanner-id", help="The scanner identifier.", required=True)
 @click.option(
     "--target",
     "targets",
@@ -93,10 +90,9 @@ def render(results: Sequence[check.CheckResult]) -> None:
     default=False,
     help="Print the results as JSON.",
 )
-@click.pass_context
 def doctor(
-    ctx: click.core.Context,
-    scanner_id: str | None,
+    api_key: str,
+    scanner_id: str,
     targets: tuple[str, ...],
     api_url: str | None,
     scanner_url: str | None,
@@ -106,19 +102,8 @@ def doctor(
 
     It only reports: it always exits with code 0, whatever it finds.
     """
-    # A key given with --api-key wins; without it, the account check falls back to the `oxo auth login` token.
-    api_key = (ctx.obj or {}).get("api_key")
     if as_json is False:
-        if scanner_id is None:
-            console.print(
-                rich_text.Text(
-                    "No scanner ID given: only the machine is checked. Pass --scanner-id, and the scanner key "
-                    "with oxo --api-key, to also check the scanner.",
-                    style="yellow",
-                )
-            )
-        else:
-            console.print(rich_text.Text(f"Scanner {scanner_id}", style="bold"))
+        console.print(rich_text.Text(f"Scanner {scanner_id}", style="bold"))
     context = check.Context(
         api_key=api_key,
         scanner_id=scanner_id,

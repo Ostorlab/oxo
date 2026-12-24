@@ -13,6 +13,7 @@ from ostorlab.doctor import check
 # The package exposes the click command under the same name as the module.
 doctor_cli = importlib.import_module("ostorlab.cli.doctor.doctor")
 _RUN_CHECKS = "ostorlab.cli.doctor.doctor.doctor_runner.run_checks"
+_DOCTOR = ["scanner", "doctor", "--api-key", "key", "--scanner-id", "scanner-1"]
 
 
 def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
@@ -30,7 +31,7 @@ def testDoctor_whenAllChecksPass_printsNoIssuesAndExitsZero(
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+    result = runner.invoke(rootcli.rootcli, _DOCTOR)
 
     assert result.exit_code == 0
     assert "[✓] Docker: Docker 27.3.1, swarm mode active" in result.output
@@ -56,7 +57,7 @@ def testDoctor_whenACheckFails_printsTheFixAndExitsZero(
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+    result = runner.invoke(rootcli.rootcli, _DOCTOR)
 
     assert result.exit_code == 0
     assert "[✗] Docker: Docker is not running" in result.output
@@ -77,7 +78,7 @@ def testDoctor_withJsonFlag_printsTheResultsAsJson(
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor", "--json"])
+    result = runner.invoke(rootcli.rootcli, [*_DOCTOR, "--json"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == [
@@ -97,7 +98,7 @@ def testDoctor_whenNoCheckRuns_saysSoInsteadOfNoIssues(
     mocker.patch(_RUN_CHECKS, return_value=[])
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
+    result = runner.invoke(rootcli.rootcli, _DOCTOR)
 
     assert result.exit_code == 0
     assert "No checks ran." in result.output
@@ -113,10 +114,10 @@ def testDoctor_withOptions_passesThemToTheChecks(
     runner.invoke(
         rootcli.rootcli,
         [
-            "--api-key",
-            "test-key",
             "scanner",
             "doctor",
+            "--api-key",
+            "test-key",
             "--scanner-id",
             "42",
             "--target",
@@ -138,7 +139,7 @@ def testDoctor_withOptions_passesThemToTheChecks(
     assert context.scanner_url == "https://scanner.example.com/graphql"
 
 
-def testDoctor_withoutScannerId_saysOnlyTheMachineIsChecked(
+def testDoctor_withoutApiKeyOrScannerId_exitsWithUsageError(
     mocker: plugin.MockerFixture,
 ) -> None:
     run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
@@ -146,45 +147,29 @@ def testDoctor_withoutScannerId_saysOnlyTheMachineIsChecked(
 
     result = runner.invoke(rootcli.rootcli, ["scanner", "doctor"])
 
-    assert "only the machine is checked" in result.output
-    assert run_mock.call_args.args[0].scanner_id is None
+    assert result.exit_code == 2
+    assert "Missing option" in result.output
+    run_mock.assert_not_called()
 
 
-def testDoctor_withScannerIdAndApiKey_checksThatScannerWithThatKey(
-    mocker: plugin.MockerFixture,
-) -> None:
-    run_mock = mocker.patch(_RUN_CHECKS, return_value=[])
-    runner = click_testing.CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli,
-        ["--api-key", "key", "scanner", "doctor", "--scanner-id", "scanner-1"],
-    )
-
-    context = run_mock.call_args.args[0]
-    assert "Scanner scanner-1" in result.output
-    assert context.scanner_id == "scanner-1"
-    assert context.api_key == "key"
-
-
-def testDoctor_withAScannerAndJson_printsOnlyTheResults(
+def testDoctor_withApiKeyAndScannerId_namesTheScannerChecked(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(_RUN_CHECKS, return_value=[])
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(
-        rootcli.rootcli,
-        [
-            "--api-key",
-            "key",
-            "scanner",
-            "doctor",
-            "--scanner-id",
-            "scanner-1",
-            "--json",
-        ],
-    )
+    result = runner.invoke(rootcli.rootcli, _DOCTOR)
+
+    assert "Scanner scanner-1" in result.output
+
+
+def testDoctor_withApiKeyScannerIdAndJson_printsOnlyTheResults(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(_RUN_CHECKS, return_value=[])
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, [*_DOCTOR, "--json"])
 
     assert result.exit_code == 0
     assert json.loads(result.output) == []
@@ -204,7 +189,7 @@ def testDoctor_withJson_writesTheMarksAsTheyAre(mocker: plugin.MockerFixture) ->
     )
     runner = click_testing.CliRunner()
 
-    result = runner.invoke(rootcli.rootcli, ["scanner", "doctor", "--json"])
+    result = runner.invoke(rootcli.rootcli, [*_DOCTOR, "--json"])
 
     assert "✓ Ostorlab API" in result.output
     assert "\\u2713" not in result.output
