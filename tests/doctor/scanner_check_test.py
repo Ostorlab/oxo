@@ -186,7 +186,7 @@ def testCheckScanner_inAContainerWithoutTheScannerProcess_saysItIsNotChecked(
         == "oxo 2.31.0 installed here, scanner abc-123 not checked from this container"
     )
     assert result.fix is not None
-    assert "docker exec <container> oxo scanner doctor" in result.fix
+    assert "docker exec <container> oxo doctor --scanner-id <scanner-id>" in result.fix
     assert "Start the scanner" not in result.fix
 
 
