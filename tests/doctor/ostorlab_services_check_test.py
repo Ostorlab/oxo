@@ -113,18 +113,18 @@ def testCheckOstorlabServices_whenAnOstorlabServiceIsBlocked_returnsError(
     assert "storage.googleapis.com:443, api.osv.dev:443" in result.fix
 
 
-def testCheckOstorlabServices_always_probesTheOstorlabServicesFirst(
+def testCheckOstorlabServices_always_listsTheOstorlabServicesFirst(
     mocker: plugin.MockerFixture,
 ) -> None:
     probed = _mock_probes(mocker)
 
-    ostorlab_services_check.check_ostorlab_services(check.Context())
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert len(probed) == 17
-    assert probed[0] == "https://api.ostorlab.co/apis/graphql"
-    assert probed.index("https://storage.googleapis.com/") < probed.index(
-        "https://pypi.org/"
-    )
+    assert result.details[0] == "✓ Ostorlab API (api.ostorlab.co:443)"
+    assert result.details.index(
+        "✓ Scan files storage (Google Cloud Storage) (storage.googleapis.com:443)"
+    ) < result.details.index("✓ oxo updates (PyPI) (third party) (pypi.org:443)")
 
 
 def testCheckOstorlabServices_whenTwoBlockedEndpointsShareAHost_namesItOnceInTheFix(
