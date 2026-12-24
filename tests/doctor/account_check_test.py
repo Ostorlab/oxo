@@ -198,7 +198,11 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
             ),
             "Response status code is 502",
         ),
-        (json.JSONDecodeError("Expecting value", "<html>", 0), "JSONDecodeError"),
+        (
+            json.JSONDecodeError("Expecting value", "<html>", 0),
+            "the answer is not valid JSON",
+        ),
+        (httpx.ConnectError(""), "could not connect"),
         (
             ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
             "Unknown scheme for proxy URL URL('ftp://proxy:3128')",

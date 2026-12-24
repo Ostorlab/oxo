@@ -23,9 +23,9 @@ _KEY_FIX = (
 def _format_error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
     message = str(error)
-    # A body that is not JSON: its message names no cause. Other errors, e.g. a bad proxy scheme, keep theirs.
-    if isinstance(error, json.JSONDecodeError) is True or len(message) == 0:
-        return type(error).__name__
+    # A body that is not JSON, or an error without a message: put in plain words, never a Python class name.
+    if isinstance(error, json.JSONDecodeError) is True or len(message.strip()) == 0:
+        return network.describe(error)
     if message.startswith("Response status code is ") is True:
         return message.partition(":")[0]
     return message[:_MAX_DETAIL_LENGTH]
