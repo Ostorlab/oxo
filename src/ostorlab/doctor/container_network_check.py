@@ -19,7 +19,6 @@ ROUTES_FILE = "/proc/net/route"
 # Interfaces created by Docker itself: their routes are Docker's own networks, not the company's.
 _DOCKER_INTERFACE_PREFIXES = ("docker", "br-", "veth", "vx-")
 # Docker pulls images from the machine, not from a container: Docker Hub is tested by the Ostorlab services check.
-# Compared by host:port: the platform lists them as https://host:443/, not with these paths.
 _MACHINE_ONLY_ADDRESSES = {
     network.host_port(url)
     for url in (

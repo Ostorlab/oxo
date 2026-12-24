@@ -11,6 +11,7 @@ from ostorlab.apis.runners import authenticated_runner
 from ostorlab.doctor import check
 from ostorlab.doctor import container_network_check
 from ostorlab.doctor import network
+from ostorlab.doctor import ostorlab_services_check
 
 _MODULE = "ostorlab.doctor.container_network_check"
 TARGET = "https://intranet.example.com/"
@@ -23,6 +24,15 @@ def _mock_scan_network(mocker: plugin.MockerFixture) -> None:
     mocker.patch(
         f"{_MODULE}.network.create_scan_network",
         side_effect=lambda: contextlib.nullcontext(SCAN_NETWORK),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _mock_services(mocker: plugin.MockerFixture) -> None:
+    """Only the Ostorlab endpoints, to keep the counts small."""
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
+        side_effect=ostorlab_services_check.endpoints,
     )
 
 
