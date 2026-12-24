@@ -204,6 +204,10 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
         ),
         (httpx.ConnectError(""), "could not connect"),
         (
+            httpx.ConnectError("[Errno 111] Connection refused"),
+            "the connection is refused",
+        ),
+        (
             ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
             "Unknown scheme for proxy URL URL('ftp://proxy:3128')",
         ),
