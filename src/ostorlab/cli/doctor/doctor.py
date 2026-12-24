@@ -1,7 +1,6 @@
 """`oxo scanner doctor`: check that this machine can run scans and show how to fix what is missing."""
 
 import json
-import logging
 from collections.abc import Sequence
 
 import click
@@ -14,7 +13,6 @@ from ostorlab.doctor import check
 from ostorlab.doctor import doctor as doctor_runner
 
 console = cli_console.Console()
-logger = logging.getLogger(__name__)
 
 _MARKERS = {
     check.Status.OK: ("[✓]", "green"),
