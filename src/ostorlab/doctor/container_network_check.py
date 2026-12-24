@@ -414,9 +414,22 @@ def check_container_network(context: check.Context) -> check.CheckResult:
 
     blocked_count = len(blocked_for_containers) + len(not_resolved_for_containers)
     if blocked_count > 0:
+        # Like the Ostorlab services check: a blocked third-party service only weakens some agents, a warning.
+        third_party_addresses = {
+            service.address
+            for service in ostorlab_services_check.list_services(context)
+            if service.owner == ostorlab_services_check.Owner.THIRD_PARTY
+        }
+        ostorlab_blocked = [
+            address
+            for address in blocked_for_containers + not_resolved_for_containers
+            if address not in third_party_addresses
+        ]
         return check.CheckResult(
             name=NAME,
-            status=check.Status.ERROR,
+            status=check.Status.ERROR
+            if len(ostorlab_blocked) > 0
+            else check.Status.WARNING,
             summary=f"{_format_addresses(blocked_count)} reachable from this machine but not from containers",
             details=details,
             fix=" ".join(fixes),

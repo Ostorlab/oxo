@@ -495,29 +495,49 @@ def testHostRoutes_withTwoRoutesToTheSameNetwork_listsItOnce(
     assert result == [ipaddress.IPv4Network("192.168.0.0/24")]
 
 
-def testCheckContainerNetwork_withThePlatformList_probesItsHostsFromAContainer(
+def testCheckContainerNetwork_whenOnlyAThirdPartyServiceIsBlockedForContainers_returnsWarning(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
         f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
         return_value={
             "Ostorlab API": "https://api.ostorlab.co:443/",
-            "Exploit feed (third party)": "https://feed.example.com:443/",
+            "Agent tools and exploits (GitHub) (third party)": "https://github.com/",
         },
     )
-    _mock_probes(mocker, container_blocked={"https://feed.example.com:443/"})
+    _mock_probes(mocker, container_blocked={"https://github.com/"})
+
+    result = container_network_check.check_container_network(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "✓ Ostorlab API" in result.details
+    assert any(
+        detail.startswith(
+            "✗ Agent tools and exploits (GitHub) (third party): reachable from this machine, not from a container"
+        )
+        for detail in result.details
+    )
+    assert "github.com:443" in (result.fix or "")
+
+
+def testCheckContainerNetwork_whenAnOstorlabAndAThirdPartyServiceAreBlockedForContainers_returnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        f"{_MODULE}.ostorlab_services_check.list_container_endpoints",
+        return_value={
+            "Ostorlab API": "https://api.ostorlab.co:443/",
+            "Agent tools and exploits (GitHub) (third party)": "https://github.com/",
+        },
+    )
+    _mock_probes(
+        mocker,
+        container_blocked={"https://api.ostorlab.co:443/", "https://github.com/"},
+    )
 
     result = container_network_check.check_container_network(check.Context())
 
     assert result.status == check.Status.ERROR
-    assert "✓ Ostorlab API" in result.details
-    assert any(
-        detail.startswith(
-            "✗ Exploit feed (third party): reachable from this machine, not from a container"
-        )
-        for detail in result.details
-    )
-    assert "feed.example.com:443" in (result.fix or "")
 
 
 def testCheckContainerNetwork_always_probesFromAScanNetwork(
