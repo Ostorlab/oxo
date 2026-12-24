@@ -146,9 +146,7 @@ def _check_registration(
         context.scanner_url or scanner_runner.SCANNER_GRAPHQL_ENDPOINT
     )
     if engine_error is not None:
-        return _build_unreachable_engine_result(
-            ConnectionError(f"the scanning engine does not answer: {engine_error}")
-        )
+        return _build_unreachable_engine_result(ConnectionError(engine_error))
     try:
         response = scanner_runner.ScannerAPIRunner(
             api_key=scanner_key,

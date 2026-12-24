@@ -280,6 +280,34 @@ def testCheckAccount_whenTheScanningEngineIsUnreachable_returnsWarning(
     assert result.details == ["could not connect to the scanning engine: down"]
 
 
+def testCheckAccount_whenTheScanningEngineDoesNotAnswerTheProbe_returnsWarningWithoutCallingIt(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    mocker.patch(
+        "ostorlab.doctor.account_check.find_unreachable_api",
+        side_effect=lambda url: (
+            "the connection is refused"
+            if url == "https://scanner.example.com/graphql"
+            else None
+        ),
+    )
+    context = check.Context(
+        api_key="key",
+        scanner_id="scanner-uuid",
+        scanner_url="https://scanner.example.com/graphql",
+    )
+
+    result = account_check.check_account(context)
+
+    _scanning_engine.assert_not_called()
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details == [
+        "could not connect to the scanning engine: the connection is refused"
+    ]
+
+
 @pytest.mark.parametrize(
     "error,detail",
     [
