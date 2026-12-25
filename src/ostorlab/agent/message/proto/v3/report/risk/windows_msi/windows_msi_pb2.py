@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.file.windows.msi import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nIostorlab/agent/message/proto/v3/report/risk/windows_msi/windows_msi.proto\x12\x37ostorlab.agent.message.proto.v3.report.risk.windows_msi\x1a@ostorlab/agent/message/proto/v3/asset/file/windows/msi/msi.proto"\x84\x01\n\x07Message\x12T\n\x0bwindows_msi\x18\x01 \x02(\x0b\x32?.ostorlab.agent.message.proto.v3.asset.file.windows.msi.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nIostorlab/agent/message/proto/v3/report/risk/windows_msi/windows_msi.proto\x12\x37ostorlab.agent.message.proto.v3.report.risk.windows_msi\x1a@ostorlab/agent/message/proto/v3/asset/file/windows/msi/msi.proto"\x84\x01\n\x07Message\x12T\n\x0bwindows_msi\x18\x1e \x02(\x0b\x32?.ostorlab.agent.message.proto.v3.asset.file.windows.msi.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
