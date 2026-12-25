@@ -6,6 +6,6 @@ package ostorlab.agent.message.proto.v3.report.risk.domain_name;
 
 message Message {
   required ostorlab.agent.message.proto.v3.asset.domain_name.Message domain_name = 1;
-  required string description = 2;
-  required string rating = 3;
+  required string description = 11;
+  required string rating = 12;
 }

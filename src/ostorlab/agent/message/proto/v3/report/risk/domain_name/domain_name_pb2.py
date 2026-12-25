@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.domain_name import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nIostorlab/agent/message/proto/v3/report/risk/domain_name/domain_name.proto\x12\x37ostorlab.agent.message.proto.v3.report.risk.domain_name\x1a\x43ostorlab/agent/message/proto/v3/asset/domain_name/domain_name.proto"\x7f\n\x07Message\x12O\n\x0b\x64omain_name\x18\x01 \x02(\x0b\x32:.ostorlab.agent.message.proto.v3.asset.domain_name.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nIostorlab/agent/message/proto/v3/report/risk/domain_name/domain_name.proto\x12\x37ostorlab.agent.message.proto.v3.report.risk.domain_name\x1a\x43ostorlab/agent/message/proto/v3/asset/domain_name/domain_name.proto"\x7f\n\x07Message\x12O\n\x0b\x64omain_name\x18\x01 \x02(\x0b\x32:.ostorlab.agent.message.proto.v3.asset.domain_name.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
