@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/file.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.file;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.Message file = 7;
+  required string description = 11;
+  required string rating = 12;
+}

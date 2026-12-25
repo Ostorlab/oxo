@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/ip/v4/v4.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.ipv4;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.ip.v4.Message ipv4 = 2;
+  required string description = 11;
+  required string rating = 12;
+}

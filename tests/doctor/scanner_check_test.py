@@ -131,6 +131,8 @@ def testCheckScanner_whenPackageMetadataIsMissing_showsUnknownVersion(
         ["ostorlab", "scanner", "--scanner-id=abc-1234"],
         ["ostorlab", "scanner", "--log-file", "/var/log/abc-123.log"],
         ["ostorlab", "scanner", "--scanner-id"],
+        ["ostorlab", "scanner", "doctor", "--scanner-id", "abc-123"],
+        ["sudo", "oxo", "--api-key", "k", "scanner", "doctor", "--scanner-id=abc-123"],
     ],
 )
 def testCheckScanner_whenOnlyASimilarArgumentMatches_returnsNotRunning(
@@ -148,6 +150,31 @@ def testCheckScanner_whenOnlyASimilarArgumentMatches_returnsNotRunning(
         result.summary
         == "oxo 2.31.0 installed here, scanner abc-123 not running on this machine"
     )
+
+
+def testCheckScanner_whenAnArgumentValueIsDoctor_stillSeesTheScanner(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
+    )
+    _mock_processes(
+        mocker,
+        [
+            [
+                "ostorlab",
+                "scanner",
+                "--scanner-id=abc-123",
+                "--snapshot-bucket",
+                "doctor",
+            ]
+        ],
+    )
+
+    result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
+
+    assert result.summary == "oxo 2.31.0 installed here, scanner abc-123 running"
 
 
 def testCheckScanner_whenPypiCannotBeReached_saysTheVersionIsNotChecked(
@@ -186,7 +213,10 @@ def testCheckScanner_inAContainerWithoutTheScannerProcess_saysItIsNotChecked(
         == "oxo 2.31.0 installed here, scanner abc-123 not checked from this container"
     )
     assert result.fix is not None
-    assert "docker exec <container> oxo doctor --scanner-id <scanner-id>" in result.fix
+    assert (
+        "docker exec <container> oxo scanner doctor --api-key <api-key> --scanner-id <scanner-id>"
+        in result.fix
+    )
     assert "Start the scanner" not in result.fix
 
 

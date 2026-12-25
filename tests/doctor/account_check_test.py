@@ -329,6 +329,10 @@ def testCheckAccount_whenTheScanningEngineDoesNotAnswerTheProbe_returnsWarningWi
             "the answer is not valid JSON",
         ),
         (
+            httpx.LocalProtocolError("Illegal header value b'test-secret '"),
+            "the API request is malformed, check the API key",
+        ),
+        (
             httpx.ConnectError("[Errno 111] Connection refused"),
             "the connection is refused",
         ),
