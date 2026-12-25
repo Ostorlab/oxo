@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/windows/msi/msi.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.windows_msi;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.windows.msi.Message windows_msi = 1;
+  required string description = 2;
+  required string rating = 3;
+}
