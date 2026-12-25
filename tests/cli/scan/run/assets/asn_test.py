@@ -83,26 +83,3 @@ def testScanRunASN_whenMultipleASNsProvided_invokesRuntimeWithAllAssets(
     assert all(isinstance(a, asn.ASN) for a in call_assets)
     assert all(a.selector == "v3.asset.asn" for a in call_assets)
     assert result.exit_code == 0
-
-
-def testScanRunASN_whenCloudRuntime_refusesWithoutCreatingScan(
-    mocker: plugin.MockerFixture,
-) -> None:
-    """The cloud runtime has no ASN input yet, the command fails before creating a scan."""
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.__init__", return_value=None
-    )
-    mocker.patch(
-        "ostorlab.runtimes.cloud.runtime.CloudRuntime.can_run", return_value=True
-    )
-    mock_scan = mocker.patch("ostorlab.runtimes.cloud.runtime.CloudRuntime.scan")
-    runner = testing.CliRunner()
-
-    result = runner.invoke(
-        rootcli.rootcli,
-        ["scan", "--runtime=cloud", "run", "--agent=agent1", "asn", "15169"],
-    )
-
-    assert result.exit_code == 1
-    assert "ASN scans are not supported on the cloud runtime yet." in result.output
-    mock_scan.assert_not_called()

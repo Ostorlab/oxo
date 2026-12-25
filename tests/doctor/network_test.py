@@ -245,3 +245,32 @@ def testCreateScanNetwork_whenSwarmIsNotActive_yieldsNone(
 
     assert name is None
     client.networks.get.assert_not_called()
+
+
+def testIsInContainer_inTheOxoImage_returnsTrue(mocker: plugin.MockerFixture) -> None:
+    mocker.patch.dict("os.environ", {"OXO_DOCKER_IMAGE": "true"})
+    mocker.patch("os.path.exists", return_value=False)
+
+    in_container = network.is_in_container()
+
+    assert in_container is True
+
+
+def testIsInContainer_inAnotherDockerImage_returnsTrue(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.dict("os.environ", {"OXO_DOCKER_IMAGE": ""})
+    mocker.patch("os.path.exists", side_effect=lambda path: path == "/.dockerenv")
+
+    in_container = network.is_in_container()
+
+    assert in_container is True
+
+
+def testIsInContainer_onTheMachine_returnsFalse(mocker: plugin.MockerFixture) -> None:
+    mocker.patch.dict("os.environ", {"OXO_DOCKER_IMAGE": ""})
+    mocker.patch("os.path.exists", return_value=False)
+
+    in_container = network.is_in_container()
+
+    assert in_container is False
