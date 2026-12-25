@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/repository/repository.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.repository;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.repository.Message repository = 1;
+  required string description = 2;
+  required string rating = 3;
+}
