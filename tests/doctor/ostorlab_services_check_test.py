@@ -268,3 +268,28 @@ def testListContainerEndpoints_always_returnsEveryServiceWithTheConfiguredEndpoi
         urls["Vulnerable dependencies lookup (OSV) (third party)"]
         == "https://api.osv.dev/"
     )
+
+
+def testCheckOstorlabServices_whenCloudLoggingIsBlocked_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, blocked=("logging.googleapis.com",))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None and "logging.googleapis.com:443" in result.fix
+
+
+def testCheckOstorlabServices_whenUpdatesAreBlocked_reportsScannerAccess(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, blocked=("pypi.org", "files.pythonhosted.org"))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "some agents" not in result.summary
+    assert result.fix is not None
+    assert "pypi.org:443, files.pythonhosted.org:443" in result.fix
+    assert "Docker" not in result.fix
