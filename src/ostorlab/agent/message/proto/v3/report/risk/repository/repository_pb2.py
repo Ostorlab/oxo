@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.repository import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nGostorlab/agent/message/proto/v3/report/risk/repository/repository.proto\x12\x36ostorlab.agent.message.proto.v3.report.risk.repository\x1a\x41ostorlab/agent/message/proto/v3/asset/repository/repository.proto"}\n\x07Message\x12M\n\nrepository\x18\x01 \x02(\x0b\x32\x39.ostorlab.agent.message.proto.v3.asset.repository.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nGostorlab/agent/message/proto/v3/report/risk/repository/repository.proto\x12\x36ostorlab.agent.message.proto.v3.report.risk.repository\x1a\x41ostorlab/agent/message/proto/v3/asset/repository/repository.proto"}\n\x07Message\x12M\n\nrepository\x18\x10 \x02(\x0b\x32\x39.ostorlab.agent.message.proto.v3.asset.repository.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
