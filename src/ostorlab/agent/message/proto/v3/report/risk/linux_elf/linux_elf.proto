@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/elf/elf.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.linux_elf;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.linux.elf.Message linux_elf = 1;
+  required string description = 2;
+  required string rating = 3;
+}
