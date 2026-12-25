@@ -4,6 +4,7 @@ import functools
 import logging
 
 import pytest
+from pytest_mock import plugin
 
 from ostorlab.doctor import account_check
 from ostorlab.doctor import check
@@ -31,7 +32,11 @@ def testRunChecks_whenOneCheckCrashes_reportsItAsErrorAndRunsTheOthers() -> None
 
     assert len(results) == 2
     assert results[0].status == check.Status.ERROR
-    assert results[0].details == ["boom"]
+    assert results[0].summary == "could not run: RuntimeError boom"
+    assert (
+        results[0].fix
+        == "Run oxo -d scanner doctor --api-key <key> --scanner-id <id>. Remove credentials and private URLs from the output before sharing it with Ostorlab support."
+    )
     assert results[1].status == check.Status.OK
 
 
@@ -66,7 +71,7 @@ def testRunChecks_whenACheckCrashesWithoutMessage_reportsTheExceptionType() -> N
 
     results = doctor.run_checks(check.Context(), checks)
 
-    assert results[0].details == ["AssertionError"]
+    assert results[0].summary == "could not run: AssertionError"
 
 
 def testDefaultChecks_always_runsTheDiskCheckAfterTheDockerCheck() -> None:
@@ -116,6 +121,20 @@ def testDefaultChecks_always_includesTheAccountCheck() -> None:
     checks = doctor.DEFAULT_CHECKS
 
     assert account_check.check_account in checks
+
+
+def testRunChecks_whenARealCheckCrashes_reportsItUnderItsDisplayNameWithTheReason(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.host_size_check.psutil.virtual_memory",
+        side_effect=KeyError("MemTotal"),
+    )
+
+    results = doctor.run_checks(check.Context(), [host_size_check.check_host_size])
+
+    assert results[0].name == "Host size"
+    assert results[0].summary == "could not run: KeyError 'MemTotal'"
 
 
 def testDefaultChecks_always_includesTheScannerCheck() -> None:
