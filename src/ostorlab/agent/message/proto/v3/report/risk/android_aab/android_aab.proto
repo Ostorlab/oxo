@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/android/aab/aab.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.android_aab;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.android.aab.Message android_aab = 1;
+  required string description = 2;
+  required string rating = 3;
+}
