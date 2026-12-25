@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.file.repository_archive import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nWostorlab/agent/message/proto/v3/report/risk/repository_archive/repository_archive.proto\x12>ostorlab.agent.message.proto.v3.report.risk.repository_archive\x1aVostorlab/agent/message/proto/v3/asset/file/repository_archive/repository_archive.proto"\x92\x01\n\x07Message\x12\x62\n\x12repository_archive\x18\x01 \x02(\x0b\x32\x46.ostorlab.agent.message.proto.v3.asset.file.repository_archive.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nWostorlab/agent/message/proto/v3/report/risk/repository_archive/repository_archive.proto\x12>ostorlab.agent.message.proto.v3.report.risk.repository_archive\x1aVostorlab/agent/message/proto/v3/asset/file/repository_archive/repository_archive.proto"\x92\x01\n\x07Message\x12\x62\n\x12repository_archive\x18\x11 \x02(\x0b\x32\x46.ostorlab.agent.message.proto.v3.asset.file.repository_archive.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
