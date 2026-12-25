@@ -6,7 +6,6 @@ import click
 
 from ostorlab.cli import console as cli_console
 from ostorlab.cli.vulnz.vulnz import vulnz
-from ostorlab.runtimes.cloud import runtime as cloud_runtime
 from ostorlab.runtimes.local import runtime as local_runtime
 
 console = cli_console.Console()
@@ -25,11 +24,7 @@ def describe_cli(
 ) -> None:
     """Describe a vuln by id (--vuln-id) or all the vulnz for as specific scan.
     example of usage:
-        - oxo vulnz --runtime cloud describe --scan-id 54821"""
-    if isinstance(ctx.obj["runtime"], cloud_runtime.CloudRuntime) and scan_id is None:
-        raise click.BadParameter(
-            "Please provide --scan-id / -s when using the cloud runtime"
-        )
+        - oxo vulnz describe --scan-id 4"""
     if (
         isinstance(ctx.obj["runtime"], local_runtime.LocalRuntime)
         and scan_id is None

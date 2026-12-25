@@ -10,7 +10,6 @@ import urllib.parse
 import docker
 from docker import errors
 
-from ostorlab import auto_updater
 from ostorlab.doctor import check
 from ostorlab.doctor import network
 from ostorlab.doctor import ostorlab_services_check
@@ -96,15 +95,6 @@ def _list_docker_subnets(swarm: bool) -> dict[str, list[ipaddress.IPv4Network]]:
             if isinstance(parsed, ipaddress.IPv4Network):
                 subnets.setdefault(str(docker_network.name), []).append(parsed)
     return subnets
-
-
-def _is_in_container() -> bool:
-    """Whether the doctor runs in a container, e.g. the oxo image: its routes are the container's, not the machine's."""
-    return (
-        os.environ.get(auto_updater.OFFICIAL_DOCKER_IMAGE_ENVIRONMENT_VARIABLE)
-        == "true"
-        or os.path.exists("/.dockerenv") is True
-    )
 
 
 def _find_overlaps(
@@ -248,7 +238,7 @@ def check_container_network(context: check.Context) -> check.CheckResult:
         if url not in urls.values():
             urls[f"Target {url}"] = url
     overlaps_skipped = None
-    in_container = _is_in_container()
+    in_container = network.is_in_container()
     if in_container is True:
         overlaps_skipped = (
             "the doctor runs in a container and sees only the container's routes"
