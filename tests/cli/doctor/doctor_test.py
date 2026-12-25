@@ -239,3 +239,31 @@ def testRender_withIssues_closesWithTheExactCounts(
     last_line = console.print.call_args_list[-1].args[0]
     assert last_line.plain == closing
     assert last_line.style == style
+
+
+@pytest.mark.parametrize(
+    "option, value",
+    [
+        ("--api-key", ""),
+        ("--api-key", "  "),
+        ("--api-key", "test-secret "),
+        ("--api-key", "test-secret\n"),
+        ("--api-key", "test-secret\x01"),
+        ("--api-key", "test-secreté"),
+        ("--scanner-id", ""),
+        ("--scanner-id", "   "),
+    ],
+)
+def testDoctor_withInvalidCredentials_stopsBeforeCheckingWithoutPrintingKey(
+    mocker: plugin.MockerFixture, option: str, value: str
+) -> None:
+    run_checks = mocker.patch(_RUN_CHECKS, return_value=[])
+    args = _DOCTOR.copy()
+    args[args.index(option) + 1] = value
+
+    result = click_testing.CliRunner().invoke(rootcli.rootcli, args)
+
+    assert result.exit_code == 2
+    assert option in result.output
+    assert "test-secret" not in result.output
+    run_checks.assert_not_called()
