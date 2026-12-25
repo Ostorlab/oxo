@@ -2,6 +2,9 @@
 
 import contextlib
 import dataclasses
+import json
+import os
+import re
 import ssl
 import urllib.parse
 import uuid
@@ -12,6 +15,7 @@ import httpx
 from docker import errors
 from requests import exceptions as requests_exceptions
 
+from ostorlab import auto_updater
 from ostorlab import exceptions
 
 PROBE_TIMEOUT_SECONDS = 10
@@ -52,6 +56,48 @@ class ProbeResult:
     tls_intercepted: bool = False
 
 
+# Socket errors as the system prints them, in plain words.
+_PLAIN_ERRORS = {
+    "connection refused": "the connection is refused",
+    "no route to host": "no route to the host",
+    "network is unreachable": "the network is unreachable",
+    "name or service not known": "the name does not resolve",
+    "temporary failure in name resolution": "the name does not resolve",
+    "nodename nor servname provided, or not known": "the name does not resolve",
+    "connection reset by peer": "the connection is reset",
+}
+
+
+def format_plain_error(error: str) -> str:
+    """An error such as "[Errno 111] Connection refused" in plain words: "the connection is refused"."""
+    text = re.sub(r"^\[Errno -?\d+\]\s*", "", error.strip())
+    return _PLAIN_ERRORS.get(text.lower(), text)
+
+
+def describe(error: BaseException) -> str:
+    """An error in plain words for the client: never a bare Python class name when there is a message."""
+    if isinstance(error, json.JSONDecodeError) is True:
+        return "the answer is not valid JSON"
+    if isinstance(
+        error, (httpx.TimeoutException, requests_exceptions.Timeout, TimeoutError)
+    ):
+        return "the connection times out"
+    message = str(error).strip()
+    strerror = getattr(error, "strerror", None)
+    if isinstance(error, OSError) is True and isinstance(strerror, str) is True:
+        message = str(strerror)
+    # e.g. requests' "HTTPConnectionPool(...): Max retries exceeded ... [Errno 111] Connection refused')": the
+    # system error is the part that explains it.
+    system_errors = re.findall(r"\[Errno -?\d+\] ([^'\")\]]+)", message)
+    if len(system_errors) > 0:
+        return format_plain_error(system_errors[-1])
+    if len(message) == 0:
+        if isinstance(error, (httpx.ConnectError, requests_exceptions.ConnectionError)):
+            return "could not connect"
+        return type(error).__name__
+    return format_plain_error(message)
+
+
 def host_port(url: str) -> str:
     """The host:port of a URL, as written in firewall rules."""
     parsed = urllib.parse.urlparse(url)
@@ -78,7 +124,7 @@ def probe_from_host(url: str) -> ProbeResult:
         return ProbeResult(url=url, reachable=False, error="the connection times out")
     except (httpx.InvalidURL, ValueError) as e:
         # An invalid URL, or a proxy set in the environment with a scheme httpx refuses, e.g. HTTPS_PROXY=ftp://proxy:3128.
-        return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
+        return ProbeResult(url=url, reachable=False, error=describe(e))
     except httpx.HTTPError as e:
         if _is_certificate_error(e) is True:
             return ProbeResult(
@@ -87,7 +133,7 @@ def probe_from_host(url: str) -> ProbeResult:
                 error="the certificate is not trusted, HTTPS is likely inspected by a proxy",
                 tls_intercepted=True,
             )
-        return ProbeResult(url=url, reachable=False, error=str(e) or type(e).__name__)
+        return ProbeResult(url=url, reachable=False, error=describe(e))
     return ProbeResult(url=url, reachable=True)
 
 
@@ -160,7 +206,7 @@ def probe_from_container(
                 container.remove(force=True)
     # docker-py lets the timeouts of its HTTP client through as requests errors.
     except (errors.DockerException, requests_exceptions.RequestException) as e:
-        raise ContainerProbeError(str(e) or type(e).__name__) from e
+        raise ContainerProbeError(describe(e)) from e
 
     results = {}
     for line in output.splitlines():
@@ -182,3 +228,12 @@ def probe_from_container(
             f"the test container gave no result for {', '.join(missing)}: {output.strip()}"
         )
     return results
+
+
+def is_in_container() -> bool:
+    """Whether the doctor runs in a container, e.g. the oxo image: it sees the routes and processes of the container, not the machine's."""
+    return (
+        os.environ.get(auto_updater.OFFICIAL_DOCKER_IMAGE_ENVIRONMENT_VARIABLE)
+        == "true"
+        or os.path.exists("/.dockerenv") is True
+    )

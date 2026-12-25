@@ -198,7 +198,19 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
             ),
             "Response status code is 502",
         ),
-        (json.JSONDecodeError("Expecting value", "<html>", 0), "JSONDecodeError"),
+        (
+            json.JSONDecodeError("Expecting value", "<html>", 0),
+            "the answer is not valid JSON",
+        ),
+        (
+            httpx.LocalProtocolError("Illegal header value b'test-secret '"),
+            "the API request is malformed, check the API key",
+        ),
+        (httpx.ConnectError(""), "could not connect"),
+        (
+            httpx.ConnectError("[Errno 111] Connection refused"),
+            "the connection is refused",
+        ),
         (
             ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
             "Unknown scheme for proxy URL URL('ftp://proxy:3128')",

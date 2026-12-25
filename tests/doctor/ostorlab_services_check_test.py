@@ -1,5 +1,6 @@
 """Unit tests for the Ostorlab services doctor check."""
 
+import pytest
 from pytest_mock import plugin
 
 from ostorlab.doctor import check
@@ -43,7 +44,7 @@ def testCheckOstorlabServices_whenOneBlockedAndOneIntercepted_listsBothFixes(
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert result.status == check.Status.ERROR
-    assert result.summary == "2 Ostorlab services not reachable"
+    assert result.summary == "1 Ostorlab service and 1 Docker Hub service not reachable"
     assert result.fix is not None
     assert "Allow outbound traffic to registry-1.docker.io:443" in result.fix
     assert "Exclude scanner.ostorlab.co:443 from HTTPS inspection" in result.fix
@@ -185,7 +186,7 @@ def testCheckOstorlabServices_whenEveryServiceFailsForOneReason_saysItOnce(
 
     assert (
         result.summary
-        == f"8 Ostorlab services and 9 third-party services not reachable: {reason}"
+        == f"5 Ostorlab services, 3 Docker Hub services and 9 third-party services not reachable: {reason}"
     )
     assert result.details[0] == "✗ Ostorlab API (api.ostorlab.co:443)"
     assert all(reason not in line for line in result.details)
@@ -211,7 +212,8 @@ def testCheckOstorlabServices_whenServicesFailForDifferentReasons_givesEachReaso
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
 
     assert (
-        result.summary == "8 Ostorlab services and 9 third-party services not reachable"
+        result.summary
+        == "5 Ostorlab services, 3 Docker Hub services and 9 third-party services not reachable"
     )
     assert (
         "✗ Ostorlab API (api.ostorlab.co:443): the connection is refused"
@@ -268,3 +270,55 @@ def testListContainerEndpoints_always_returnsEveryServiceWithTheConfiguredEndpoi
         urls["Vulnerable dependencies lookup (OSV) (third party)"]
         == "https://api.osv.dev/"
     )
+
+
+def testCheckOstorlabServices_whenCloudLoggingIsBlocked_returnsWarning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, blocked=("logging.googleapis.com",))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert result.fix is not None and "logging.googleapis.com:443" in result.fix
+
+
+def testCheckOstorlabServices_whenUpdatesAreBlocked_reportsScannerAccess(
+    mocker: plugin.MockerFixture,
+) -> None:
+    _mock_probes(mocker, blocked=("pypi.org", "files.pythonhosted.org"))
+
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+
+    assert result.status == check.Status.WARNING
+    assert "some agents" not in result.summary
+    assert result.fix is not None
+    assert "pypi.org:443, files.pythonhosted.org:443" in result.fix
+    assert "Docker" not in result.fix
+
+
+def testCheckOstorlabServices_whenDockerHubIsBlocked_namesDockerHubAndReturnsError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch.dict("os.environ", {}, clear=True)
+    _mock_probes(mocker, blocked=("registry-1.docker.io",))
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+    assert result.status == check.Status.ERROR
+    assert result.summary == "1 Docker Hub service not reachable"
+    assert result.fix is not None and "Docker daemon" in result.fix
+
+
+@pytest.mark.parametrize(
+    "setting",
+    ["ftp://user:secret@proxy:3128", "http://proxy:bad", "http://:3128", "http://[bad"],
+)
+def testCheckOstorlabServices_whenProxyIsInvalid_requestsCorrectionWithoutCredentials(
+    mocker: plugin.MockerFixture, setting: str
+) -> None:
+    mocker.patch.dict("os.environ", {"HTTPS_PROXY": setting}, clear=True)
+    _mock_probes(mocker, blocked=("registry-1.docker.io",))
+    result = ostorlab_services_check.check_ostorlab_services(check.Context())
+    assert result.fix is not None
+    assert "Correct the invalid HTTPS_PROXY" in result.fix
+    assert "secret" not in result.fix
+    assert "on that proxy" not in result.fix

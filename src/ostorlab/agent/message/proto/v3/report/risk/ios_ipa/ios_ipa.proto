@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/ios/ipa/ipa.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.ios_ipa;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.ios.ipa.Message ios_ipa = 10;
+  required string description = 11;
+  required string rating = 12;
+}

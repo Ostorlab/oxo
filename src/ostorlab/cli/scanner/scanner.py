@@ -190,8 +190,8 @@ def _start_periodic_persist_state(
         time.sleep(WAIT_CAPTURE_INTERVAL)
 
 
-@rootcli.command()
-@click.option("--scanner-id", help="The scanner identifier.", required=True)
+@rootcli.group(invoke_without_command=True)
+@click.option("--scanner-id", help="The scanner identifier.", required=False)
 @click.option("--daemon/--no-daemon", help="Run in daemon mode.", default=True)
 @click.option(
     "--persist-logs",
@@ -247,7 +247,7 @@ def _start_periodic_persist_state(
 def scanner(
     ctx: click.core.Context,
     daemon: bool,
-    scanner_id: str,
+    scanner_id: str | None,
     persist_logs: bool,
     log_file: str,
     log_level: str,
@@ -259,7 +259,19 @@ def scanner(
 ) -> None:
     """Oxo scanner enables running custom instances of scanners.
     Scanner polls the API to receive start scan messages.\n
+    Run `oxo scanner doctor` to check the machine of a scanner.
     """
+    if ctx.invoked_subcommand is not None:
+        if any(
+            ctx.get_parameter_source(name) == click.core.ParameterSource.COMMANDLINE  # type: ignore[attr-defined]
+            for name in ctx.params
+        ):
+            raise click.UsageError(
+                f"Put the options after the sub-command. Use oxo scanner {ctx.invoked_subcommand} --help for supported options."
+            )
+        return
+    if scanner_id is None:
+        raise click.UsageError("Missing option '--scanner-id'.")
     if sys.platform != "linux" and sys.platform != "darwin":
         console.error("oxo scanner sub-command is only supported on Unix systems.")
         raise click.exceptions.Exit(2)

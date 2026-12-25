@@ -1,6 +1,5 @@
 """Doctor check of the API key and the scanner it runs."""
 
-import json
 from typing import Any
 
 import httpx
@@ -22,13 +21,12 @@ _KEY_FIX = (
 
 def _format_error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
+    if isinstance(error, httpx.LocalProtocolError):
+        return "the API request is malformed, check the API key"
     message = str(error)
-    # A body that is not JSON: its message names no cause. Other errors, e.g. a bad proxy scheme, keep theirs.
-    if isinstance(error, json.JSONDecodeError) is True or len(message) == 0:
-        return type(error).__name__
     if message.startswith("Response status code is ") is True:
         return message.partition(":")[0]
-    return message[:_MAX_DETAIL_LENGTH]
+    return network.describe(error)[:_MAX_DETAIL_LENGTH]
 
 
 def _build_unreadable_result(detail: str) -> check.CheckResult:

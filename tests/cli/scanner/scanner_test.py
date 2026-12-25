@@ -843,3 +843,57 @@ def testScannerCommandInvocation_whenCredentialMissing_forwardsNoCredential(
 
     assert result.exit_code == 0
     assert _forwarded_logging_credential(start_scanner_mock) is None
+
+
+def testScannerCommandInvocation_withoutScannerId_exitsWithUsageError(
+    mocker: plugin.MockerFixture,
+) -> None:
+    start_scanner_mock = mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(rootcli.rootcli, ["scanner", "--no-daemon"])
+
+    assert result.exit_code == 2
+    assert "Missing option '--scanner-id'" in result.output
+    start_scanner_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--scanner-id", "scanner-1"],
+        ["--parallel", "4"],
+        ["--daemon"],
+        ["--no-daemon"],
+        ["--persist-logs"],
+        ["--log-file", "example.log"],
+        ["--log-level", "INFO"],
+        ["--snapshot-bucket", "example"],
+        ["--snapshot-service-account", __file__],
+        ["--api-url", "https://example.com/api"],
+        ["--scanner-url", "https://example.com/scanner"],
+    ],
+)
+def testScannerCommandInvocation_whenOptionsBeforeDoctor_exitsWithUsageError(
+    mocker: plugin.MockerFixture,
+    options: list[str],
+) -> None:
+    doctor_mock = mocker.patch("ostorlab.cli.doctor.doctor.doctor_runner.run_checks")
+    runner = click_testing.CliRunner()
+
+    result = runner.invoke(
+        rootcli.rootcli,
+        [
+            "scanner",
+            *options,
+            "doctor",
+            "--scanner-id",
+            "scanner-1",
+            "--api-key",
+            "key",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "Put the options after the sub-command" in result.output
+    doctor_mock.assert_not_called()

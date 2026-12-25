@@ -11,6 +11,7 @@ from docker import errors
 
 from ostorlab.cli import docker_requirements_checker
 from ostorlab.doctor import check
+from ostorlab.doctor import network
 from ostorlab.runtimes.local import runtime as local_runtime
 
 NAME = "Docker"
@@ -175,13 +176,13 @@ def check_docker(context: check.Context) -> check.CheckResult:
             name=NAME,
             status=check.Status.ERROR,
             summary="could not read the Docker engine information",
-            details=[str(e)],
+            details=[network.describe(e)],
             fix="Check the Docker daemon: sudo systemctl status docker.",
         )
 
     version = info.get("ServerVersion", "unknown")
     swarm = info.get("Swarm") or {}
-    details = [f"Docker {version}"]
+    details: list[str] = []
     node_state = swarm.get("LocalNodeState")
     if node_state == "inactive":
         return check.CheckResult(

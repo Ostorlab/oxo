@@ -1,7 +1,6 @@
 """Doctor check of the services the scanner and its agents reach.
 
-The list is built into oxo. A blocked Ostorlab service stops scans and is an error; a blocked third-party service only
-weakens some agents and is a warning.
+Required services must be reachable to run scans. Optional logging, updates and agent services only raise warnings.
 """
 
 import dataclasses
@@ -24,16 +23,23 @@ DOCKER_HUB_DOWNLOADS_URL = "https://production.cloudflare.docker.com/"
 MAX_PARALLEL_PROBES = 16
 
 # Services every scan needs, besides the endpoints below, by name.
+_DOCKER_HUB_SERVICES = {
+    "Docker Hub registry": DOCKER_HUB_REGISTRY_URL,
+    "Docker Hub authentication": DOCKER_HUB_AUTH_URL,
+    "Docker Hub downloads": DOCKER_HUB_DOWNLOADS_URL,
+}
+
 _OSTORLAB_SERVICES = {
     "Scan files storage (Google Cloud Storage)": "https://storage.googleapis.com/",
-    "Scanner logs (Google Cloud Logging)": "https://logging.googleapis.com/",
     "Google Cloud authentication": "https://oauth2.googleapis.com/",
 }
 
-# Services some agents use: without them, those agents find less.
-_THIRD_PARTY_SERVICES = {
+_UPDATE_SERVICES = {
     "oxo updates (PyPI)": "https://pypi.org/",
     "oxo updates downloads (PyPI)": "https://files.pythonhosted.org/",
+}
+
+_AGENT_SERVICES = {
     "Agent tools and exploits (GitHub)": "https://github.com/",
     "Agent tools and exploits files (GitHub)": "https://raw.githubusercontent.com/",
     "Vulnerable dependencies lookup (OSV)": "https://api.osv.dev/",
@@ -46,6 +52,7 @@ _THIRD_PARTY_SERVICES = {
 
 class Owner(enum.Enum):
     OSTORLAB = "OSTORLAB"
+    DOCKER_HUB = "DOCKER_HUB"
     THIRD_PARTY = "THIRD_PARTY"
 
 
@@ -56,6 +63,8 @@ class Service:
     name: str
     owner: Owner
     url: str
+    required: bool = False
+    agent_only: bool = False
 
     @property
     def address(self) -> str:
@@ -73,22 +82,41 @@ def endpoints(context: check.Context) -> dict[str, str]:
         or authenticated_runner.AUTHENTICATED_GRAPHQL_ENDPOINT,
         "Ostorlab scanner API": context.scanner_url
         or scanner_runner.SCANNER_GRAPHQL_ENDPOINT,
-        "Docker Hub registry": DOCKER_HUB_REGISTRY_URL,
-        "Docker Hub authentication": DOCKER_HUB_AUTH_URL,
-        "Docker Hub downloads": DOCKER_HUB_DOWNLOADS_URL,
+        **_DOCKER_HUB_SERVICES,
     }
 
 
 def list_services(context: check.Context) -> list[Service]:
     """List the services to check, the Ostorlab ones first."""
     ostorlab = {**endpoints(context), **_OSTORLAB_SERVICES}
-    return [
-        Service(name=name, owner=Owner.OSTORLAB, url=url)
-        for name, url in ostorlab.items()
-    ] + [
-        Service(name=name, owner=Owner.THIRD_PARTY, url=url)
-        for name, url in _THIRD_PARTY_SERVICES.items()
-    ]
+    return (
+        [
+            Service(
+                name=name,
+                owner=Owner.DOCKER_HUB
+                if name in _DOCKER_HUB_SERVICES
+                else Owner.OSTORLAB,
+                url=url,
+                required=True,
+            )
+            for name, url in ostorlab.items()
+        ]
+        + [
+            Service(
+                name="Scanner logs (Google Cloud Logging)",
+                owner=Owner.OSTORLAB,
+                url="https://logging.googleapis.com/",
+            )
+        ]
+        + [
+            Service(name=name, owner=Owner.THIRD_PARTY, url=url)
+            for name, url in _UPDATE_SERVICES.items()
+        ]
+        + [
+            Service(name=name, owner=Owner.THIRD_PARTY, url=url, agent_only=True)
+            for name, url in _AGENT_SERVICES.items()
+        ]
+    )
 
 
 def list_container_endpoints(context: check.Context) -> dict[str, str]:
@@ -99,20 +127,48 @@ def list_container_endpoints(context: check.Context) -> dict[str, str]:
     }
 
 
-def _find_proxy_address() -> str | None:
-    """The host:port of the HTTPS proxy set on this machine, without its credentials. None without one."""
-    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
-    if proxy is None or len(proxy.strip()) == 0:
-        return None
-    proxy = proxy.strip()
+def _find_proxy_address(proxy: str) -> str | None:
+    """Return just the proxy host and port, or None for an invalid proxy."""
     try:
-        parsed = urllib.parse.urlsplit(proxy if "://" in proxy else f"//{proxy}")
-        port = parsed.port
+        url = urllib.parse.urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+        port = url.port
+        host = url.hostname
     except ValueError:
-        return "set in HTTPS_PROXY"
-    if parsed.hostname is None:
-        return "set in HTTPS_PROXY"
-    return parsed.hostname if port is None else f"{parsed.hostname}:{port}"
+        return None
+    default_ports = {"http": 80, "https": 443, "socks5": 1080, "socks5h": 1080}
+    if (
+        url.scheme not in default_ports
+        or not host
+        or port == 0
+        or any(c.isspace() for c in host)
+    ):
+        return None
+    if port is None:
+        port = default_ports[url.scheme]
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}:{port}"
+
+
+def _proxy_fix(docker_blocked: bool) -> str:
+    """Explain how to fix proxy access without printing proxy credentials."""
+    setting = (
+        os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY") or ""
+    ).strip()
+    if setting:
+        address = _find_proxy_address(setting)
+        if address is None:
+            return "Correct the invalid HTTPS_PROXY setting and run the check again."
+        advice = (
+            f"The scanner uses the proxy {address}: allow these addresses on that proxy"
+        )
+        if docker_blocked:
+            advice += ","
+    else:
+        advice = "Behind a proxy, set HTTPS_PROXY for the scanner"
+    if docker_blocked:
+        advice += " and configure the same proxy for the Docker daemon"
+    return advice + "."
 
 
 def check_ostorlab_services(context: check.Context) -> check.CheckResult:
@@ -127,7 +183,7 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         )
 
     details = []
-    blocked: dict[Owner, list[str]] = {Owner.OSTORLAB: [], Owner.THIRD_PARTY: []}
+    blocked: list[Service] = []
     intercepted = []
     reasons = {result.error for result in probes if result.reachable is False}
     # Several services failing for one reason, e.g. a proxy inspecting HTTPS: say it once, in the summary.
@@ -146,11 +202,9 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
         # A custom API and scanner API can share a host: name it once in the fix.
         if result.tls_intercepted is True and service.address not in intercepted:
             intercepted.append(service.address)
-        blocked[service.owner].append(service.address)
+        blocked.append(service)
 
-    ostorlab_blocked = blocked[Owner.OSTORLAB]
-    third_party_blocked = blocked[Owner.THIRD_PARTY]
-    if len(ostorlab_blocked) == 0 and len(third_party_blocked) == 0:
+    if len(blocked) == 0:
         return check.CheckResult(
             name=NAME,
             status=check.Status.OK,
@@ -158,35 +212,35 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
             details=details,
         )
     fixes = []
-    not_intercepted = [
-        address
-        for address in dict.fromkeys(ostorlab_blocked)
-        if address not in intercepted
-    ]
-    # The agents reach the third-party services from the scan containers, which do not get the scanner's proxy.
-    third_party_not_intercepted = [
-        address
-        for address in dict.fromkeys(third_party_blocked)
-        if address not in intercepted and address not in not_intercepted
-    ]
-    if len(not_intercepted) > 0:
-        proxy = _find_proxy_address()
-        if proxy is None:
-            proxy_fix = (
-                "Behind a proxy, set HTTPS_PROXY for the scanner and configure the same proxy for the Docker "
-                "daemon."
-            )
-        else:
-            proxy_fix = (
-                f"The scanner uses the proxy {proxy}: allow these addresses on that proxy, and configure the "
-                "same proxy for the Docker daemon."
-            )
-        fixes.append(
-            f"Allow outbound traffic to {', '.join(not_intercepted)}. {proxy_fix}"
+    host_addresses = list(
+        dict.fromkeys(
+            service.address
+            for service in blocked
+            if service.agent_only is False and service.address not in intercepted
         )
-    if len(third_party_not_intercepted) > 0:
+    )
+    agent_addresses = list(
+        dict.fromkeys(
+            service.address
+            for service in blocked
+            if service.agent_only is True
+            and service.address not in intercepted
+            and service.address not in host_addresses
+        )
+    )
+    if len(host_addresses) > 0:
+        proxy_fix = _proxy_fix(
+            any(
+                service.owner == Owner.DOCKER_HUB and service.address in host_addresses
+                for service in blocked
+            )
+        )
         fixes.append(
-            f"Allow outbound traffic to {', '.join(third_party_not_intercepted)} from the scan containers, "
+            f"Allow outbound traffic to {', '.join(host_addresses)}. {proxy_fix}"
+        )
+    if len(agent_addresses) > 0:
+        fixes.append(
+            f"Allow outbound traffic to {', '.join(agent_addresses)} from the scan containers, "
             "meaning from the Docker networks."
         )
     if len(intercepted) > 0:
@@ -195,24 +249,27 @@ def check_ostorlab_services(context: check.Context) -> check.CheckResult:
             "certificate."
         )
     shared = "" if shared_reason is None else f": {shared_reason}"
-    blocked_summary = _format_service_count(len(ostorlab_blocked), "Ostorlab ")
-    if len(third_party_blocked) > 0:
-        blocked_summary += (
-            f" and {_format_service_count(len(third_party_blocked), 'third-party ')}"
-        )
-    if len(ostorlab_blocked) > 0:
-        return check.CheckResult(
-            name=NAME,
-            status=check.Status.ERROR,
-            summary=f"{blocked_summary} not reachable{shared}",
-            details=details,
-            fix=" ".join(fixes),
-        )
+    counts = []
+    for owner, label in (
+        (Owner.OSTORLAB, "Ostorlab "),
+        (Owner.DOCKER_HUB, "Docker Hub "),
+        (Owner.THIRD_PARTY, "third-party "),
+    ):
+        count = sum(service.owner == owner for service in blocked)
+        if count:
+            counts.append(_format_service_count(count, label))
+    blocked_count = (
+        counts[0] if len(counts) == 1 else f"{', '.join(counts[:-1])} and {counts[-1]}"
+    )
+    summary = f"{blocked_count} not reachable"
+    if all(service.agent_only for service in blocked):
+        summary += ", some agents will find less"
     return check.CheckResult(
         name=NAME,
-        status=check.Status.WARNING,
-        summary=f"{_format_service_count(len(third_party_blocked), 'third-party ')} not reachable, some agents will find "
-        f"less{shared}",
+        status=check.Status.ERROR
+        if any(service.required for service in blocked)
+        else check.Status.WARNING,
+        summary=summary + shared,
         details=details,
         fix=" ".join(fixes),
     )

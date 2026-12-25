@@ -12,6 +12,12 @@ from ostorlab.doctor import scanner_check
 _MODULE = "ostorlab.doctor.scanner_check"
 
 
+@pytest.fixture(autouse=True)
+def _mock_on_the_machine(mocker: plugin.MockerFixture) -> None:
+    """The doctor runs on the machine, unless a test says otherwise."""
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=False)
+
+
 def _mock_processes(mocker: plugin.MockerFixture, cmdlines: list[list[str]]) -> None:
     processes = []
     for cmdline in cmdlines:
@@ -36,7 +42,7 @@ def testCheckScanner_whenUpToDateAndRunning_returnsOk(
     result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
 
     assert result.status == check.Status.OK
-    assert result.summary == "oxo 2.31.0, scanner abc-123 running"
+    assert result.summary == "oxo 2.31.0 installed here, scanner abc-123 running"
 
 
 def testCheckScanner_whenUpdateAvailable_returnsWarningWithUpgradeFix(
@@ -72,7 +78,10 @@ def testCheckScanner_whenScannerNotRunning_returnsWarningWithServiceFix(
     result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
 
     assert result.status == check.Status.WARNING
-    assert result.summary == "oxo 2.31.0, scanner abc-123 not running on this machine"
+    assert (
+        result.summary
+        == "oxo 2.31.0 installed here, scanner abc-123 not running on this machine"
+    )
     assert result.fix is not None
     assert (
         "https://docs.ostorlab.co/onprem_scanner/#keep-the-scanner-running"
@@ -113,7 +122,7 @@ def testCheckScanner_whenPackageMetadataIsMissing_showsUnknownVersion(
 
     result = scanner_check.check_scanner(check.Context())
 
-    assert result.summary == "oxo unknown"
+    assert result.summary == "oxo unknown installed here"
 
 
 @pytest.mark.parametrize(
@@ -122,6 +131,8 @@ def testCheckScanner_whenPackageMetadataIsMissing_showsUnknownVersion(
         ["ostorlab", "scanner", "--scanner-id=abc-1234"],
         ["ostorlab", "scanner", "--log-file", "/var/log/abc-123.log"],
         ["ostorlab", "scanner", "--scanner-id"],
+        ["ostorlab", "scanner", "doctor", "--scanner-id", "abc-123"],
+        ["sudo", "oxo", "--api-key", "k", "scanner", "doctor", "--scanner-id=abc-123"],
     ],
 )
 def testCheckScanner_whenOnlyASimilarArgumentMatches_returnsNotRunning(
@@ -135,7 +146,35 @@ def testCheckScanner_whenOnlyASimilarArgumentMatches_returnsNotRunning(
 
     result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
 
-    assert result.summary == "oxo 2.31.0, scanner abc-123 not running on this machine"
+    assert (
+        result.summary
+        == "oxo 2.31.0 installed here, scanner abc-123 not running on this machine"
+    )
+
+
+def testCheckScanner_whenAnArgumentValueIsDoctor_stillSeesTheScanner(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
+    )
+    _mock_processes(
+        mocker,
+        [
+            [
+                "ostorlab",
+                "scanner",
+                "--scanner-id=abc-123",
+                "--snapshot-bucket",
+                "doctor",
+            ]
+        ],
+    )
+
+    result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
+
+    assert result.summary == "oxo 2.31.0 installed here, scanner abc-123 running"
 
 
 def testCheckScanner_whenPypiCannotBeReached_saysTheVersionIsNotChecked(
@@ -154,3 +193,44 @@ def testCheckScanner_whenPypiCannotBeReached_saysTheVersionIsNotChecked(
     assert "could not check PyPI for a newer oxo version" in result.details
     assert result.fix is not None
     assert "Allow HTTPS to pypi.org" in result.fix
+
+
+def testCheckScanner_inAContainerWithoutTheScannerProcess_saysItIsNotChecked(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
+    )
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=True)
+    _mock_processes(mocker, [])
+
+    result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
+
+    assert result.status == check.Status.WARNING
+    assert (
+        result.summary
+        == "oxo 2.31.0 installed here, scanner abc-123 not checked from this container"
+    )
+    assert result.fix is not None
+    assert (
+        "docker exec <container> oxo scanner doctor --api-key <api-key> --scanner-id <scanner-id>"
+        in result.fix
+    )
+    assert "Start the scanner" not in result.fix
+
+
+def testCheckScanner_inTheScannerContainer_seesTheScannerRunning(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(f"{_MODULE}.metadata.version", return_value="2.31.0")
+    mocker.patch(
+        f"{_MODULE}.auto_updater.AutoUpdater.get_available_update", return_value=None
+    )
+    mocker.patch(f"{_MODULE}.network.is_in_container", return_value=True)
+    _mock_processes(mocker, [["oxo", "scanner", "--scanner-id", "abc-123"]])
+
+    result = scanner_check.check_scanner(check.Context(scanner_id="abc-123"))
+
+    assert result.status == check.Status.OK
+    assert result.summary == "oxo 2.31.0 installed here, scanner abc-123 running"
