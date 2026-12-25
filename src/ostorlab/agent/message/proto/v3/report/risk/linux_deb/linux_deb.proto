@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/deb/deb.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.linux_deb;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.linux.deb.Message linux_deb = 26;
+  required string description = 11;
+  required string rating = 12;
+}
