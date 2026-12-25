@@ -5,7 +5,7 @@ import 'ostorlab/agent/message/proto/v3/asset/file/api_schema/api_schema.proto';
 package ostorlab.agent.message.proto.v3.report.risk.api_schema;
 
 message Message {
-  required ostorlab.agent.message.proto.v3.asset.file.api_schema.Message api_schema = 1;
-  required string description = 2;
-  required string rating = 3;
+  required ostorlab.agent.message.proto.v3.asset.file.api_schema.Message api_schema = 13;
+  required string description = 11;
+  required string rating = 12;
 }
