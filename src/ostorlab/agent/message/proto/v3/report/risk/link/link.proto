@@ -5,7 +5,7 @@ import 'ostorlab/agent/message/proto/v3/asset/link/link.proto';
 package ostorlab.agent.message.proto.v3.report.risk.link;
 
 message Message {
-  required ostorlab.agent.message.proto.v3.asset.link.Message link = 1;
-  required string description = 2;
-  required string rating = 3;
+  required ostorlab.agent.message.proto.v3.asset.link.Message link = 4;
+  required string description = 11;
+  required string rating = 12;
 }

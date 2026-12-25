@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.link import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\n;ostorlab/agent/message/proto/v3/report/risk/link/link.proto\x12\x30ostorlab.agent.message.proto.v3.report.risk.link\x1a\x35ostorlab/agent/message/proto/v3/asset/link/link.proto"q\n\x07Message\x12\x41\n\x04link\x18\x01 \x02(\x0b\x32\x33.ostorlab.agent.message.proto.v3.asset.link.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\n;ostorlab/agent/message/proto/v3/report/risk/link/link.proto\x12\x30ostorlab.agent.message.proto.v3.report.risk.link\x1a\x35ostorlab/agent/message/proto/v3/asset/link/link.proto"q\n\x07Message\x12\x41\n\x04link\x18\x04 \x02(\x0b\x32\x33.ostorlab.agent.message.proto.v3.asset.link.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
