@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.ip.v6 import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\n;ostorlab/agent/message/proto/v3/report/risk/ipv6/ipv6.proto\x12\x30ostorlab.agent.message.proto.v3.report.risk.ipv6\x1a\x34ostorlab/agent/message/proto/v3/asset/ip/v6/v6.proto"r\n\x07Message\x12\x42\n\x04ipv6\x18\x01 \x02(\x0b\x32\x34.ostorlab.agent.message.proto.v3.asset.ip.v6.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\n;ostorlab/agent/message/proto/v3/report/risk/ipv6/ipv6.proto\x12\x30ostorlab.agent.message.proto.v3.report.risk.ipv6\x1a\x34ostorlab/agent/message/proto/v3/asset/ip/v6/v6.proto"r\n\x07Message\x12\x42\n\x04ipv6\x18\x03 \x02(\x0b\x32\x34.ostorlab.agent.message.proto.v3.asset.ip.v6.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
