@@ -882,7 +882,16 @@ def testScannerCommandInvocation_whenOptionsBeforeDoctor_exitsWithUsageError(
     runner = click_testing.CliRunner()
 
     result = runner.invoke(
-        rootcli.rootcli, ["scanner", "--scanner-id", "scanner-1", "doctor"]
+        rootcli.rootcli,
+        [
+            "scanner",
+            *options,
+            "doctor",
+            "--scanner-id",
+            "scanner-1",
+            "--api-key",
+            "key",
+        ],
     )
 
     assert result.exit_code == 2
