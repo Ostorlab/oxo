@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.file.linux.elf import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nEostorlab/agent/message/proto/v3/report/risk/linux_elf/linux_elf.proto\x12\x35ostorlab.agent.message.proto.v3.report.risk.linux_elf\x1a>ostorlab/agent/message/proto/v3/asset/file/linux/elf/elf.proto"\x80\x01\n\x07Message\x12P\n\tlinux_elf\x18\x01 \x02(\x0b\x32=.ostorlab.agent.message.proto.v3.asset.file.linux.elf.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nEostorlab/agent/message/proto/v3/report/risk/linux_elf/linux_elf.proto\x12\x35ostorlab.agent.message.proto.v3.report.risk.linux_elf\x1a>ostorlab/agent/message/proto/v3/asset/file/linux/elf/elf.proto"\x80\x01\n\x07Message\x12P\n\tlinux_elf\x18\x19 \x02(\x0b\x32=.ostorlab.agent.message.proto.v3.asset.file.linux.elf.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
