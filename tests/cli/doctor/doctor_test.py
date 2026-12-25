@@ -252,6 +252,10 @@ def testRender_withIssues_closesWithTheExactCounts(
         ("--api-key", "test-secreté"),
         ("--scanner-id", ""),
         ("--scanner-id", "   "),
+        ("--scanner-id", "scanner-1 "),
+        ("--scanner-id", "scanner-1\n"),
+        ("--scanner-id", "scanner-1\x01"),
+        ("--scanner-id", "scannér"),
     ],
 )
 def testDoctor_withInvalidCredentials_stopsBeforeCheckingWithoutPrintingKey(

@@ -858,8 +858,25 @@ def testScannerCommandInvocation_withoutScannerId_exitsWithUsageError(
     start_scanner_mock.assert_not_called()
 
 
-def testScannerCommandInvocation_whenScannerIdBeforeTheSubCommand_exitsWithUsageError(
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--scanner-id", "scanner-1"],
+        ["--parallel", "4"],
+        ["--daemon"],
+        ["--no-daemon"],
+        ["--persist-logs"],
+        ["--log-file", "example.log"],
+        ["--log-level", "INFO"],
+        ["--snapshot-bucket", "example"],
+        ["--snapshot-service-account", __file__],
+        ["--api-url", "https://example.com/api"],
+        ["--scanner-url", "https://example.com/scanner"],
+    ],
+)
+def testScannerCommandInvocation_whenOptionsBeforeDoctor_exitsWithUsageError(
     mocker: plugin.MockerFixture,
+    options: list[str],
 ) -> None:
     doctor_mock = mocker.patch("ostorlab.cli.doctor.doctor.doctor_runner.run_checks")
     runner = click_testing.CliRunner()

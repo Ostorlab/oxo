@@ -100,20 +100,12 @@ def doctor(
 
     It only reports: it always exits with code 0, whatever it finds.
     """
-    if (
-        len(api_key) == 0
-        or api_key.isascii() is False
-        or api_key.isprintable() is False
-        or " " in api_key
-    ):
-        raise click.BadParameter(
-            "Provide a nonempty API key without whitespace or control characters.",
-            param_hint="--api-key",
-        )
-    if len(scanner_id.strip()) == 0:
-        raise click.BadParameter(
-            "Provide a scanner identifier.", param_hint="--scanner-id"
-        )
+    for option, value in (("--api-key", api_key), ("--scanner-id", scanner_id)):
+        if not value or not value.isascii() or not value.isprintable() or " " in value:
+            raise click.BadParameter(
+                "Provide a nonempty ASCII value without whitespace or control characters.",
+                param_hint=option,
+            )
     if as_json is False:
         console.print(rich_text.Text(f"Scanner {scanner_id}", style="bold"))
     context = check.Context(
