@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/rpm/rpm.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.linux_rpm;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.linux.rpm.Message linux_rpm = 1;
+  required string description = 2;
+  required string rating = 3;
+}
