@@ -5,7 +5,7 @@ import 'ostorlab/agent/message/proto/v3/asset/file/windows/pe/pe.proto';
 package ostorlab.agent.message.proto.v3.report.risk.windows_pe;
 
 message Message {
-  required ostorlab.agent.message.proto.v3.asset.file.windows.pe.Message windows_pe = 1;
-  required string description = 2;
-  required string rating = 3;
+  required ostorlab.agent.message.proto.v3.asset.file.windows.pe.Message windows_pe = 29;
+  required string description = 11;
+  required string rating = 12;
 }

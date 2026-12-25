@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.file.windows.pe import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nGostorlab/agent/message/proto/v3/report/risk/windows_pe/windows_pe.proto\x12\x36ostorlab.agent.message.proto.v3.report.risk.windows_pe\x1a>ostorlab/agent/message/proto/v3/asset/file/windows/pe/pe.proto"\x82\x01\n\x07Message\x12R\n\nwindows_pe\x18\x01 \x02(\x0b\x32>.ostorlab.agent.message.proto.v3.asset.file.windows.pe.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nGostorlab/agent/message/proto/v3/report/risk/windows_pe/windows_pe.proto\x12\x36ostorlab.agent.message.proto.v3.report.risk.windows_pe\x1a>ostorlab/agent/message/proto/v3/asset/file/windows/pe/pe.proto"\x82\x01\n\x07Message\x12R\n\nwindows_pe\x18\x1d \x02(\x0b\x32>.ostorlab.agent.message.proto.v3.asset.file.windows.pe.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
