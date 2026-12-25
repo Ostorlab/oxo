@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/ip/v6/v6.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.ipv6;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.ip.v6.Message ipv6 = 1;
+  required string description = 2;
+  required string rating = 3;
+}
