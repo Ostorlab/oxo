@@ -202,6 +202,10 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
             json.JSONDecodeError("Expecting value", "<html>", 0),
             "the answer is not valid JSON",
         ),
+        (
+            httpx.LocalProtocolError("Illegal header value b'test-secret '"),
+            "the API request is malformed, check the API key",
+        ),
         (httpx.ConnectError(""), "could not connect"),
         (
             httpx.ConnectError("[Errno 111] Connection refused"),

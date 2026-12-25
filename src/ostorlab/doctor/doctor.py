@@ -66,7 +66,7 @@ def run_checks(
                     name=name,
                     status=check.Status.ERROR,
                     summary=f"could not run: {reason}",
-                    fix="Send the output of oxo -d scanner doctor --api-key <key> --scanner-id <id> to Ostorlab support.",
+                    fix="Run oxo -d scanner doctor --api-key <key> --scanner-id <id>. Remove credentials and private URLs from the output before sharing it with Ostorlab support.",
                 )
             )
     return results

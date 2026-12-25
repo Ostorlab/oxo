@@ -21,6 +21,8 @@ _KEY_FIX = (
 
 def _format_error_detail(error: Exception) -> str:
     """The GraphQL error or the HTTP status, never a whole error page."""
+    if isinstance(error, httpx.LocalProtocolError):
+        return "the API request is malformed, check the API key"
     message = str(error)
     if message.startswith("Response status code is ") is True:
         return message.partition(":")[0]
