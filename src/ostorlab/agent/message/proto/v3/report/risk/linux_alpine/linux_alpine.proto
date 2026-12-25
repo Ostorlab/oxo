@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/linux/alpine/alpine.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.linux_alpine;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.linux.alpine.Message linux_alpine = 1;
+  required string description = 2;
+  required string rating = 3;
+}
