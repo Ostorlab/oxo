@@ -300,6 +300,7 @@ def testCheckOstorlabServices_whenUpdatesAreBlocked_reportsScannerAccess(
 def testCheckOstorlabServices_whenDockerHubIsBlocked_namesDockerHubAndReturnsError(
     mocker: plugin.MockerFixture,
 ) -> None:
+    mocker.patch.dict("os.environ", {}, clear=True)
     _mock_probes(mocker, blocked=("registry-1.docker.io",))
     result = ostorlab_services_check.check_ostorlab_services(check.Context())
     assert result.status == check.Status.ERROR
