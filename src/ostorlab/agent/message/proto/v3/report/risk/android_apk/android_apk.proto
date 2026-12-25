@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import 'ostorlab/agent/message/proto/v3/asset/file/android/apk/apk.proto';
+
+package ostorlab.agent.message.proto.v3.report.risk.android_apk;
+
+message Message {
+  required ostorlab.agent.message.proto.v3.asset.file.android.apk.Message android_apk = 9;
+  required string description = 11;
+  required string rating = 12;
+}
