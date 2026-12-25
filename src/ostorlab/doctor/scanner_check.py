@@ -19,7 +19,7 @@ _RUN_FIX = (
 )
 _IN_CONTAINER_FIX = (
     "To check that the scanner runs, run the doctor on the machine, "
-    "or in the scanner's container: docker exec <container> oxo doctor --scanner-id <scanner-id>."
+    "or in the scanner's container: docker exec <container> oxo scanner doctor --api-key <api-key> --scanner-id <scanner-id>."
 )
 
 
@@ -39,7 +39,13 @@ def _is_scanner_running(scanner_id: str) -> bool:
         return False
     for process in psutil.process_iter(["cmdline"]):
         cmdline = process.info.get("cmdline") or []
-        if "scanner" in cmdline and _has_scanner_id(cmdline, scanner_id) is True:
+        if "scanner" not in cmdline:
+            continue
+        # `oxo scanner doctor --scanner-id <id>` carries the id too, it is not the scanner.
+        scanner_index = cmdline.index("scanner")
+        if cmdline[scanner_index + 1 : scanner_index + 2] == ["doctor"]:
+            continue
+        if _has_scanner_id(cmdline, scanner_id) is True:
             return True
     return False
 
