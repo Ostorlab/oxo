@@ -5,7 +5,7 @@ import 'ostorlab/agent/message/proto/v3/asset/file/linux/rpm/rpm.proto';
 package ostorlab.agent.message.proto.v3.report.risk.linux_rpm;
 
 message Message {
-  required ostorlab.agent.message.proto.v3.asset.file.linux.rpm.Message linux_rpm = 1;
-  required string description = 2;
-  required string rating = 3;
+  required ostorlab.agent.message.proto.v3.asset.file.linux.rpm.Message linux_rpm = 27;
+  required string description = 11;
+  required string rating = 12;
 }
