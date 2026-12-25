@@ -30,7 +30,7 @@ from ostorlab.agent.message.proto.v3.asset.file.linux.alpine import (
 
 
 DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(
-    b'\nKostorlab/agent/message/proto/v3/report/risk/linux_alpine/linux_alpine.proto\x12\x38ostorlab.agent.message.proto.v3.report.risk.linux_alpine\x1a\x44ostorlab/agent/message/proto/v3/asset/file/linux/alpine/alpine.proto"\x86\x01\n\x07Message\x12V\n\x0clinux_alpine\x18\x01 \x02(\x0b\x32@.ostorlab.agent.message.proto.v3.asset.file.linux.alpine.Message\x12\x13\n\x0b\x64\x65scription\x18\x02 \x02(\t\x12\x0e\n\x06rating\x18\x03 \x02(\t'
+    b'\nKostorlab/agent/message/proto/v3/report/risk/linux_alpine/linux_alpine.proto\x12\x38ostorlab.agent.message.proto.v3.report.risk.linux_alpine\x1a\x44ostorlab/agent/message/proto/v3/asset/file/linux/alpine/alpine.proto"\x86\x01\n\x07Message\x12V\n\x0clinux_alpine\x18\x1c \x02(\x0b\x32@.ostorlab.agent.message.proto.v3.asset.file.linux.alpine.Message\x12\x13\n\x0b\x64\x65scription\x18\x0b \x02(\t\x12\x0e\n\x06rating\x18\x0c \x02(\t'
 )
 
 _globals = globals()
