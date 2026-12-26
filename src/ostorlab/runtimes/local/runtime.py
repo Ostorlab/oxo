@@ -840,7 +840,11 @@ class LocalRuntime(runtime.Runtime[int | str]):
     )
     def _is_network_control_ready(self) -> bool:
         """Whether the agents started so far, the network control ones included, are ready."""
-        return self._are_agents_ready()
+        return all(
+            self._is_service_healthy(service) is True
+            for service in self._list_agent_services()
+            if _is_service_type_run(service) is False
+        )
 
     def _start_agents(
         self,

@@ -880,7 +880,7 @@ def testLocalRuntimeScan_whenFirewallOfResumedScanIsNeverReady_startsNoOtherAgen
     swarm_runtime: local_runtime.LocalRuntime,
     fake_swarm: conftest.FakeSwarm,
 ) -> None:
-    """The scan does not run without its firewall: its start fails and its universe is removed."""
+    """The scan does not run without its firewall: its start fails after about a minute and its universe is removed."""
     mocker.patch.object(snapshot, "load", return_value=UNIVERSE_SNAPSHOT)
     cleanup = mocker.patch.object(swarm_runtime, "cleanup")
     fake_swarm.checks_before_running["agent/ostorlab/firewall"] = 100_000
@@ -893,6 +893,7 @@ def testLocalRuntimeScan_whenFirewallOfResumedScanIsNeverReady_startsNoOtherAgen
     assert "start agent/ostorlab/firewall" in fake_swarm.events
     assert "start agent/ostorlab/nmap" not in fake_swarm.events
     assert "start agent/ostorlab/zap" not in fake_swarm.events
+    assert 50 <= fake_swarm.waited_seconds <= 70
     cleanup.assert_called_once()
 
 

@@ -20,6 +20,7 @@ class FakeSwarm:
         self.events: list[str] = []
         # Checks an agent takes to be running, the first one by default.
         self.checks_before_running: dict[str, int] = {}
+        self.waited_seconds: float = 0
         self._mocker = mocker
         self._services: list[typing.Any] = []
         self._lock = threading.Lock()
@@ -37,6 +38,11 @@ class FakeSwarm:
     def list_services(self, **_: typing.Any) -> list[typing.Any]:
         """Stand-in for `docker_client.services.list`."""
         return list(self._services)
+
+    def wait(self, seconds: float) -> None:
+        """Stand-in for `time.sleep`, it records the wait and returns at once."""
+        with self._lock:
+            self.waited_seconds += seconds
 
     def _start(self, key: str) -> typing.Any:
         service: typing.Any = self._mocker.Mock()
@@ -74,7 +80,7 @@ def swarm_runtime(
 ) -> local_runtime.LocalRuntime:
     """Runtime of a scanner that starts its agents in `fake_swarm`, without its services nor the asset injection."""
     mocker.patch.object(models, "ENGINE_URL", db_engine_path)
-    mocker.patch("time.sleep")
+    mocker.patch("time.sleep", side_effect=fake_swarm.wait)
     docker_client = mocker.Mock()
     docker_client.services.list.side_effect = fake_swarm.list_services
     mocker.patch.object(local_runtime, "_has_container_image", return_value=True)
