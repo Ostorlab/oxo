@@ -58,6 +58,10 @@ ASSET_CLOUD_INJECTION_AGENT = "agent/ostorlab/cloud_inject_asset"
 ASSET_INJECTION_AGENT_DEFAULT = "agent/ostorlab/inject_asset"
 TRACKER_AGENT_DEFAULT = "agent/ostorlab/tracker"
 LOCAL_PERSIST_VULNZ_AGENT_DEFAULT = "agent/ostorlab/local_persist_vulnz"
+# Agents that limit what the other agents can send, and how fast.
+NETWORK_CONTROL_AGENTS = ["agent/ostorlab/firewall", "agent/ostorlab/qps"]
+# Checks of the network control agents of a resumed scan, each one waits up to 10 seconds per agent.
+NETWORK_CONTROL_READY_ATTEMPTS = 6
 
 # Time given to the containers of the removed services of a paused scan to exit.
 SERVICES_STOP_ATTEMPTS = 60
@@ -294,7 +298,11 @@ class LocalRuntime(runtime.Runtime[int | str]):
                 self._start_pre_agents()
 
             console.info("Starting agents")
-            self._start_agents(agent_group_definition)
+            # The restored queues already hold messages, an agent processes them as soon as it starts.
+            self._start_agents(
+                agent_group_definition,
+                network_control_first=universe_snapshot is not None,
+            )
 
             if self._run_default_agents is True:
                 console.info("Starting post-agents")
@@ -825,15 +833,54 @@ class LocalRuntime(runtime.Runtime[int | str]):
         """Checks if an agent is healthy."""
         return self._are_agents_ready()
 
+    @tenacity.retry(
+        stop=tenacity.stop_after_attempt(NETWORK_CONTROL_READY_ATTEMPTS),
+        retry_error_callback=lambda _: False,
+        retry=tenacity.retry_if_result(lambda is_ready: is_ready is False),
+    )
+    def _is_network_control_ready(self) -> bool:
+        """Whether the agents started so far, the network control ones included, are ready."""
+        return self._are_agents_ready()
+
     def _start_agents(
-        self, agent_group_definition: definitions.AgentGroupDefinition
+        self,
+        agent_group_definition: definitions.AgentGroupDefinition,
+        network_control_first: bool = False,
     ) -> None:
-        """Starts all the agents as list in the agent run definition."""
+        """Starts all the agents as list in the agent run definition.
+
+        Args:
+            agent_group_definition: Agent run definition with the agents to start.
+            network_control_first: Whether to wait for the network control agents to be ready before starting the
+                others.
+
+        Raises:
+            AgentNotHealthy: When the network control agents are not ready in time.
+        """
+        agents = [
+            agent
+            for agent in agent_group_definition.agents
+            if agent.key != ASSET_CLOUD_INJECTION_AGENT
+        ]
+        network_control_agents = [
+            agent for agent in agents if agent.key in NETWORK_CONTROL_AGENTS
+        ]
+        if network_control_first is True and len(network_control_agents) > 0:
+            self._start_agents_in_parallel(network_control_agents)
+            if self._is_network_control_ready() is False:
+                raise AgentNotHealthy()
+            agents = [
+                agent for agent in agents if agent.key not in NETWORK_CONTROL_AGENTS
+            ]
+        self._start_agents_in_parallel(agents)
+
+    def _start_agents_in_parallel(
+        self, agents: builtins.list[definitions.AgentSettings]
+    ) -> None:
         with futures.ThreadPoolExecutor() as executor:
             future_to_agent = {
                 executor.submit(self._start_agent, agent, extra_configs=[]): agent
-                for agent in agent_group_definition.agents
-                if agent.key != ASSET_CLOUD_INJECTION_AGENT
+                for agent in agents
             }
             for future in futures.as_completed(future_to_agent):
                 future.result()

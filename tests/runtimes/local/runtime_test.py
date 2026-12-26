@@ -24,6 +24,7 @@ from ostorlab.runtimes.local.services import container_exec
 from ostorlab.runtimes.local.services import jaeger
 from ostorlab.runtimes.local.services import mq
 from ostorlab.runtimes.local.services import redis
+from tests.runtimes.local import conftest
 
 
 @pytest.mark.skip(reason="Missing inject asset agent.")
@@ -834,6 +835,91 @@ def testLocalRuntimeScan_whenScanHasNoSnapshot_injectsAssetsWithoutRestoring(
     inject.assert_called_once()
 
 
+def _protected_agent_group() -> definitions.AgentGroupDefinition:
+    return definitions.AgentGroupDefinition(
+        agents=[
+            definitions.AgentSettings(key="agent/ostorlab/nmap"),
+            definitions.AgentSettings(key="agent/ostorlab/zap"),
+            definitions.AgentSettings(key="agent/ostorlab/qps"),
+            definitions.AgentSettings(key="agent/ostorlab/firewall"),
+        ]
+    )
+
+
+@pytest.mark.parametrize("checks_before_running", [0, 3, 50])
+def testLocalRuntimeScan_whenResumedScanHasNetworkControlAgents_startsTheOthersOnceTheyAreReady(
+    mocker: plugin.MockerFixture,
+    swarm_runtime: local_runtime.LocalRuntime,
+    fake_swarm: conftest.FakeSwarm,
+    checks_before_running: int,
+) -> None:
+    """The agents that process the restored messages start after the firewall and the rate limit are in place."""
+    mocker.patch.object(snapshot, "load", return_value=UNIVERSE_SNAPSHOT)
+    fake_swarm.checks_before_running["agent/ostorlab/firewall"] = checks_before_running
+
+    swarm_runtime.scan(
+        title="test", agent_group_definition=_protected_agent_group(), assets=None
+    )
+
+    first_scan_agent = min(
+        fake_swarm.events.index("start agent/ostorlab/nmap"),
+        fake_swarm.events.index("start agent/ostorlab/zap"),
+    )
+    assert fake_swarm.events.index("running agent/ostorlab/firewall") < first_scan_agent
+    assert fake_swarm.events.index("running agent/ostorlab/qps") < first_scan_agent
+    assert sorted(e for e in fake_swarm.events if e.startswith("start ") is True) == [
+        "start agent/ostorlab/firewall",
+        "start agent/ostorlab/nmap",
+        "start agent/ostorlab/qps",
+        "start agent/ostorlab/zap",
+    ]
+
+
+def testLocalRuntimeScan_whenFirewallOfResumedScanIsNeverReady_startsNoOtherAgentAndRaises(
+    mocker: plugin.MockerFixture,
+    swarm_runtime: local_runtime.LocalRuntime,
+    fake_swarm: conftest.FakeSwarm,
+) -> None:
+    """The scan does not run without its firewall: its start fails and its universe is removed."""
+    mocker.patch.object(snapshot, "load", return_value=UNIVERSE_SNAPSHOT)
+    cleanup = mocker.patch.object(swarm_runtime, "cleanup")
+    fake_swarm.checks_before_running["agent/ostorlab/firewall"] = 100_000
+
+    with pytest.raises(local_runtime.AgentNotHealthy):
+        swarm_runtime.scan(
+            title="test", agent_group_definition=_protected_agent_group(), assets=None
+        )
+
+    assert "start agent/ostorlab/firewall" in fake_swarm.events
+    assert "start agent/ostorlab/nmap" not in fake_swarm.events
+    assert "start agent/ostorlab/zap" not in fake_swarm.events
+    cleanup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("agent_group", "universe_snapshot"),
+    [
+        pytest.param(_protected_agent_group(), None, id="new scan"),
+        pytest.param(_agent_group(), UNIVERSE_SNAPSHOT, id="resumed without firewall"),
+    ],
+)
+def testLocalRuntimeScan_whenNothingHasToStartFirst_startsAllAgentsBeforeCheckingThem(
+    mocker: plugin.MockerFixture,
+    swarm_runtime: local_runtime.LocalRuntime,
+    fake_swarm: conftest.FakeSwarm,
+    agent_group: definitions.AgentGroupDefinition,
+    universe_snapshot: snapshot.UniverseSnapshot | None,
+) -> None:
+    """A new scan, whose asset is injected once every agent is ready, and a scan without network control agents
+    start all their agents together."""
+    mocker.patch.object(snapshot, "load", return_value=universe_snapshot)
+
+    swarm_runtime.scan(title="test", agent_group_definition=agent_group, assets=None)
+
+    started = fake_swarm.events[: len(agent_group.agents)]
+    assert sorted(started) == sorted(f"start {a.key}" for a in agent_group.agents)
+
+
 @pytest.mark.parametrize(
     ("step", "error"),
     [
@@ -1369,7 +1455,9 @@ def testLocalRuntimeResume_whenScanIsPaused_startsItFromItsSnapshotWithItsDefini
     assert resumed_scan.id == paused_scan.id
     assert runtime.name == str(paused_scan.id)
     calls._restore_snapshot.assert_called_once_with(UNIVERSE_SNAPSHOT)
-    calls._start_agents.assert_called_once_with(SCAN_DEFINITION.agent_group_definition)
+    calls._start_agents.assert_called_once_with(
+        SCAN_DEFINITION.agent_group_definition, network_control_first=True
+    )
     calls._inject_assets.assert_not_called()
     assert runtime.timeout == 600
     assert runtime.init_sleep == 10
