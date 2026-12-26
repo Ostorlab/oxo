@@ -30,9 +30,7 @@ class FakeSwarm:
     ) -> typing.Any:
         """Stand-in for `AgentRuntime`, its service is created in this swarm."""
         agent = self._mocker.Mock()
-        agent.create_agent_service.side_effect = lambda **_: self._start(
-            agent_settings.key
-        )
+        agent.create_agent_service.side_effect = lambda **_: self._start(agent_settings)
         return agent
 
     def list_services(self, **_: typing.Any) -> list[typing.Any]:
@@ -44,9 +42,12 @@ class FakeSwarm:
         with self._lock:
             self.waited_seconds += seconds
 
-    def _start(self, key: str) -> typing.Any:
+    def _start(self, agent_settings: definitions.AgentSettings) -> typing.Any:
+        key = agent_settings.key
         service: typing.Any = self._mocker.Mock()
-        service.name = f"agent_{key.rsplit('/', maxsplit=1)[-1]}_7"
+        service.name = (
+            agent_settings.service_name or f"agent_{key.rsplit('/', maxsplit=1)[-1]}_7"
+        )
         service.attrs = {
             "Spec": {
                 "Mode": {"Replicated": {"Replicas": 1}},

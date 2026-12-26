@@ -839,10 +839,13 @@ class LocalRuntime(runtime.Runtime[int | str]):
         retry=tenacity.retry_if_result(lambda is_ready: is_ready is False),
     )
     def _is_network_control_ready(self) -> bool:
-        """Whether the agents started so far, the network control ones included, are ready."""
+        """Whether the agents started so far, the network control ones included, are ready.
+
+        Swarm reports a task as running once the healthcheck of its container passes.
+        """
         return all(
             self._is_service_healthy(service) is True
-            for service in self._list_agent_services()
+            for service in self._list_labelled_agent_services()
             if _is_service_type_run(service) is False
         )
 

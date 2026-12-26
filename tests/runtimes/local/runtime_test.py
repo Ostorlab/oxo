@@ -835,30 +835,40 @@ def testLocalRuntimeScan_whenScanHasNoSnapshot_injectsAssetsWithoutRestoring(
     inject.assert_called_once()
 
 
-def _protected_agent_group() -> definitions.AgentGroupDefinition:
+def _protected_agent_group(
+    firewall_service_name: str | None = None,
+) -> definitions.AgentGroupDefinition:
     return definitions.AgentGroupDefinition(
         agents=[
             definitions.AgentSettings(key="agent/ostorlab/nmap"),
             definitions.AgentSettings(key="agent/ostorlab/zap"),
             definitions.AgentSettings(key="agent/ostorlab/qps"),
-            definitions.AgentSettings(key="agent/ostorlab/firewall"),
+            definitions.AgentSettings(
+                key="agent/ostorlab/firewall", service_name=firewall_service_name
+            ),
         ]
     )
 
 
-@pytest.mark.parametrize("checks_before_running", [0, 3, 50])
+@pytest.mark.parametrize(
+    ("checks_before_running", "firewall_service_name"),
+    [(0, None), (3, None), (50, None), (3, "network_guard")],
+)
 def testLocalRuntimeScan_whenResumedScanHasNetworkControlAgents_startsTheOthersOnceTheyAreReady(
     mocker: plugin.MockerFixture,
     swarm_runtime: local_runtime.LocalRuntime,
     fake_swarm: conftest.FakeSwarm,
     checks_before_running: int,
+    firewall_service_name: str | None,
 ) -> None:
     """The agents that process the restored messages start after the firewall and the rate limit are in place."""
     mocker.patch.object(snapshot, "load", return_value=UNIVERSE_SNAPSHOT)
     fake_swarm.checks_before_running["agent/ostorlab/firewall"] = checks_before_running
 
     swarm_runtime.scan(
-        title="test", agent_group_definition=_protected_agent_group(), assets=None
+        title="test",
+        agent_group_definition=_protected_agent_group(firewall_service_name),
+        assets=None,
     )
 
     first_scan_agent = min(
