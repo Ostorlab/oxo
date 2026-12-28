@@ -60,8 +60,9 @@ TRACKER_AGENT_DEFAULT = "agent/ostorlab/tracker"
 LOCAL_PERSIST_VULNZ_AGENT_DEFAULT = "agent/ostorlab/local_persist_vulnz"
 # Agents that limit what the other agents can send, and how fast.
 NETWORK_CONTROL_AGENTS = ["agent/ostorlab/firewall", "agent/ostorlab/qps"]
-# Checks of the network control agents of a resumed scan, each one waits up to 10 seconds per agent.
-NETWORK_CONTROL_READY_ATTEMPTS = 6
+# Checks of the network control agents of a resumed scan, as many as for the agents of a new scan. Each one waits up to
+# 10 seconds per agent.
+NETWORK_CONTROL_READY_ATTEMPTS = 20
 
 # Time given to the containers of the removed services of a paused scan to exit.
 SERVICES_STOP_ATTEMPTS = 60
