@@ -317,15 +317,28 @@ def run(
         )
         raise click.exceptions.Exit(2)
 
-    if scan_profile == "source_code_deep_scan":
-        _validate_deep_source_code_scan_options(
-            tokens, ai_provider_api_key_id, max_risk, ci_logger
-        )
-    elif (
+    is_repository_command = ctx.invoked_subcommand == "repository"
+    has_payment_options = (
         tokens is not None or ai_provider_api_key_id is not None or max_risk is not None
-    ):
+    )
+    if scan_profile == "source_code_deep_scan" and is_repository_command is False:
         ci_logger.error(
-            "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported with --scan-profile=source_code_deep_scan."
+            "The source_code_deep_scan profile is only supported for repository assets."
+        )
+        raise click.exceptions.Exit(2)
+    if is_repository_command is True:
+        if scan_profile == "source_code_deep_scan":
+            _validate_deep_source_code_scan_options(
+                tokens, ai_provider_api_key_id, max_risk, ci_logger
+            )
+        elif has_payment_options is True:
+            ci_logger.error(
+                "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported with --scan-profile=source_code_deep_scan."
+            )
+            raise click.exceptions.Exit(2)
+    elif has_payment_options is True:
+        ci_logger.error(
+            "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported for repository assets."
         )
         raise click.exceptions.Exit(2)
 
