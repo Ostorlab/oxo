@@ -102,6 +102,9 @@ def repository(
     scan_profile = ctx.obj["scan_profile"]
     title = ctx.obj["title"]
     break_on_risk_rating = ctx.obj["break_on_risk_rating"]
+    tokens = ctx.obj["tokens"]
+    ai_provider_api_key_id = ctx.obj["ai_provider_api_key_id"]
+    max_risk = ctx.obj["max_risk"]
     runner = authenticated_runner.AuthenticatedAPIRunner(api_key=ctx.obj["api_key"])
     try:
         scan_result = runner.execute(
@@ -112,6 +115,9 @@ def repository(
                 commit_hash=commit,
                 branch_name=branch,
                 scan_source=_get_scan_source(ctx),
+                tokens=tokens,
+                ai_provider_api_key_id=ai_provider_api_key_id,
+                max_risk=max_risk,
             )
         )
         scan_id = cast(
