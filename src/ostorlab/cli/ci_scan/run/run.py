@@ -321,6 +321,13 @@ def run(
         _validate_deep_source_code_scan_options(
             tokens, ai_provider_api_key_id, max_risk, ci_logger
         )
+    elif (
+        tokens is not None or ai_provider_api_key_id is not None or max_risk is not None
+    ):
+        ci_logger.error(
+            "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported with --scan-profile=source_code_deep_scan."
+        )
+        raise click.exceptions.Exit(2)
 
     ctx.obj["title"] = title
     ctx.obj["break_on_risk_rating"] = break_on_risk_rating

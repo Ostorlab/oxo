@@ -5,6 +5,7 @@ import multiprocessing
 import re
 from typing import Any
 
+import pytest
 from click import testing as click_testing
 from pytest_mock import plugin
 
@@ -504,5 +505,64 @@ def testRepositoryScan_whenDeepProfileHasTokensAndMaxRisk_shouldExitWithoutCreat
     assert result.exit_code == 2
     assert "--max-risk can only be used with --ai-provider-api-key-id." in (
         _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_message"),
+    [
+        (("--tokens=0",), "--tokens must be a positive integer."),
+        (
+            ("--ai-provider-api-key-id=0", "--max-risk=10"),
+            "--ai-provider-api-key-id must be a positive integer.",
+        ),
+        (
+            ("--ai-provider-api-key-id=42", "--max-risk=0"),
+            "--max-risk must be a positive integer.",
+        ),
+        (
+            ("--max-risk=10",),
+            "A deep source code scan requires --tokens, or --ai-provider-api-key-id with --max-risk.",
+        ),
+    ],
+)
+def testRepositoryScan_whenDeepProfileHasInvalidPaymentOptions_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+    extra_args: tuple[str, ...],
+    expected_message: str,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        *extra_args,
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert expected_message in _normalize_output(result.output)
+    assert execute.call_count == 0
+
+
+def testRepositoryScan_whenNonDeepProfileHasPaymentOption_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--tokens=500",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported with --scan-profile=source_code_deep_scan."
+        in _normalize_output(result.output)
     )
     assert execute.call_count == 0
