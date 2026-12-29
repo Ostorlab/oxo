@@ -195,6 +195,27 @@ CI_LOGGER: dict[str, Callable[[], logger.Logger]] = {
     default=None,
 )
 @click.option(
+    "--tokens",
+    help="Number of wallet tokens to pay for a deep source code scan.",
+    required=False,
+    default=None,
+    type=int,
+)
+@click.option(
+    "--ai-provider-api-key-id",
+    help="ID of an AI provider API key saved in the organisation for a deep source code scan.",
+    required=False,
+    default=None,
+    type=int,
+)
+@click.option(
+    "--max-risk",
+    help="Maximum number of risks to report for a deep source code scan paid with an AI provider API key.",
+    required=False,
+    default=None,
+    type=int,
+)
+@click.option(
     "--ui-prompt-id",
     "ui_prompt_ids",
     help="IDs of existing UI prompts to use during the scan.",
@@ -251,6 +272,9 @@ def run(
     repository: str | None = None,
     pr_number: str | None = None,
     branch: str | None = None,
+    tokens: int | None = None,
+    ai_provider_api_key_id: int | None = None,
+    max_risk: int | None = None,
 ) -> None:
     """Start a scan based on a scan profile in the CI.\n"""
 
@@ -293,6 +317,31 @@ def run(
         )
         raise click.exceptions.Exit(2)
 
+    is_repository_command = ctx.invoked_subcommand == "repository"
+    has_payment_options = (
+        tokens is not None or ai_provider_api_key_id is not None or max_risk is not None
+    )
+    if scan_profile == "source_code_deep_scan" and is_repository_command is False:
+        ci_logger.error(
+            "The source_code_deep_scan profile is only supported for repository assets."
+        )
+        raise click.exceptions.Exit(2)
+    if is_repository_command is True:
+        if scan_profile == "source_code_deep_scan":
+            _validate_deep_source_code_scan_options(
+                tokens, ai_provider_api_key_id, max_risk, ci_logger
+            )
+        elif has_payment_options is True:
+            ci_logger.error(
+                "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported with --scan-profile=source_code_deep_scan."
+            )
+            raise click.exceptions.Exit(2)
+    elif has_payment_options is True:
+        ci_logger.error(
+            "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported for repository assets."
+        )
+        raise click.exceptions.Exit(2)
+
     ctx.obj["title"] = title
     ctx.obj["break_on_risk_rating"] = break_on_risk_rating
     ctx.obj["max_wait_minutes"] = max_wait_minutes
@@ -320,9 +369,46 @@ def run(
     ctx.obj["repository"] = repository
     ctx.obj["pr_number"] = pr_number
     ctx.obj["branch"] = branch
+    ctx.obj["tokens"] = tokens
+    ctx.obj["ai_provider_api_key_id"] = ai_provider_api_key_id
+    ctx.obj["max_risk"] = max_risk
     ctx.obj["ui_prompt_ids"] = ui_prompt_ids
     ctx.obj["ui_prompt_names"] = ui_prompt_names
     ctx.obj["ui_prompt_actions"] = ui_prompt_actions
+
+
+def _validate_deep_source_code_scan_options(
+    tokens: int | None,
+    ai_provider_api_key_id: int | None,
+    max_risk: int | None,
+    ci_logger: logger.Logger,
+) -> None:
+    """Check the payment options required by a deep source code scan."""
+    if tokens is not None and ai_provider_api_key_id is not None:
+        ci_logger.error(
+            "Choose either --tokens or --ai-provider-api-key-id with --max-risk, not both."
+        )
+        raise click.exceptions.Exit(2)
+    if tokens is not None and max_risk is not None:
+        ci_logger.error("--max-risk can only be used with --ai-provider-api-key-id.")
+        raise click.exceptions.Exit(2)
+    if tokens is None and ai_provider_api_key_id is None:
+        ci_logger.error(
+            "A deep source code scan requires --tokens, or --ai-provider-api-key-id with --max-risk."
+        )
+        raise click.exceptions.Exit(2)
+    if ai_provider_api_key_id is not None and max_risk is None:
+        ci_logger.error("--max-risk is required with --ai-provider-api-key-id.")
+        raise click.exceptions.Exit(2)
+    if tokens is not None and tokens <= 0:
+        ci_logger.error("--tokens must be a positive integer.")
+        raise click.exceptions.Exit(2)
+    if ai_provider_api_key_id is not None and ai_provider_api_key_id <= 0:
+        ci_logger.error("--ai-provider-api-key-id must be a positive integer.")
+        raise click.exceptions.Exit(2)
+    if max_risk is not None and max_risk <= 0:
+        ci_logger.error("--max-risk must be a positive integer.")
+        raise click.exceptions.Exit(2)
 
 
 def apply_break_scan_risk_rating(

@@ -5,6 +5,7 @@ import multiprocessing
 import re
 from typing import Any
 
+import pytest
 from click import testing as click_testing
 from pytest_mock import plugin
 
@@ -372,3 +373,236 @@ def testRepositoryScan_whenScanStillRunningAfterMaxWait_shouldExitWithError(
 
     assert result.exit_code == 2
     assert "The scan is still running." in _normalize_output(result.output)
+
+
+def testRepositoryScan_whenDeepProfileWithTokens_shouldCreateScanPaidWithTokens(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        EXECUTE_PATH, side_effect=[_repositories_result(REPOSITORY), SCAN_CREATED]
+    )
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--tokens=500",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 0, result.output
+    create_variables = json.loads(execute.call_args_list[1].args[0].data["variables"])
+    assert create_variables["scanProfile"] == "Source Code Deep Agentic Scan"
+    assert create_variables["tokens"] == 500
+    assert "aiProviderApiKeys" not in create_variables
+    assert "maxRisk" not in create_variables
+
+
+def testRepositoryScan_whenDeepProfileWithAiProviderKey_shouldCreateScanWithKeyAndMaxRisk(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        EXECUTE_PATH, side_effect=[_repositories_result(REPOSITORY), SCAN_CREATED]
+    )
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--ai-provider-api-key-id=42",
+        "--max-risk=10",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 0, result.output
+    create_variables = json.loads(execute.call_args_list[1].args[0].data["variables"])
+    assert create_variables["scanProfile"] == "Source Code Deep Agentic Scan"
+    assert create_variables["aiProviderApiKeys"] == {"allAiProviderApiKeyId": 42}
+    assert create_variables["maxRisk"] == 10
+    assert "tokens" not in create_variables
+
+
+def testRepositoryScan_whenDeepProfileWithoutPaymentOption_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "A deep source code scan requires --tokens, or --ai-provider-api-key-id with --max-risk."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+def testRepositoryScan_whenDeepProfileWithTokensAndAiProviderKey_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--tokens=500",
+        "--ai-provider-api-key-id=42",
+        "--max-risk=10",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "Choose either --tokens or --ai-provider-api-key-id with --max-risk, not both."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+def testRepositoryScan_whenDeepProfileHasAiProviderKeyWithoutMaxRisk_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--ai-provider-api-key-id=42",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert "--max-risk is required with --ai-provider-api-key-id." in _normalize_output(
+        result.output
+    )
+    assert execute.call_count == 0
+
+
+def testRepositoryScan_whenDeepProfileHasTokensAndMaxRisk_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--tokens=500",
+        "--max-risk=10",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert "--max-risk can only be used with --ai-provider-api-key-id." in (
+        _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_message"),
+    [
+        (("--tokens=0",), "--tokens must be a positive integer."),
+        (
+            ("--ai-provider-api-key-id=0", "--max-risk=10"),
+            "--ai-provider-api-key-id must be a positive integer.",
+        ),
+        (
+            ("--ai-provider-api-key-id=42", "--max-risk=0"),
+            "--max-risk must be a positive integer.",
+        ),
+        (
+            ("--max-risk=10",),
+            "A deep source code scan requires --tokens, or --ai-provider-api-key-id with --max-risk.",
+        ),
+    ],
+)
+def testRepositoryScan_whenDeepProfileHasInvalidPaymentOptions_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+    extra_args: tuple[str, ...],
+    expected_message: str,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        *extra_args,
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert expected_message in _normalize_output(result.output)
+    assert execute.call_count == 0
+
+
+def testRepositoryScan_whenNonDeepProfileHasPaymentOption_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--tokens=500",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported with --scan-profile=source_code_deep_scan."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+def testRunScan_whenDeepProfileWithNonRepositoryAsset_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_deep_scan",
+        "--tokens=500",
+        "link",
+        "--url=https://example.com",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The source_code_deep_scan profile is only supported for repository assets."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+def testRunScan_whenNonDeepNonRepositoryAssetHasPaymentOption_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=full_web_scan",
+        "--tokens=500",
+        "link",
+        "--url=https://example.com",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported for repository assets."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
