@@ -23,6 +23,11 @@ def _strip_ansi(text: str) -> str:
     return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
+def _normalize_output(text: str) -> str:
+    """Strip ANSI escape sequences and the line wrapping of the console."""
+    return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", text).split())
+
+
 def testRunScanCLI_WhenApiKeyIsMissing_ShowError(mocker: plugin.MockerFixture) -> None:
     """Test ostorlab ci_scan with no api key. it should exit with error exit_code = 2."""
     mocker.patch(
@@ -912,3 +917,59 @@ def testRunScanCLI_withMismatchedNamedPrompts_showsError(
         result.output
     )
     assert isinstance(result.exception, BaseException)
+
+
+def testRunScan_whenDeepProfileWithNonRepositoryAsset_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
+    )
+
+    result = CliRunner().invoke(
+        rootcli.rootcli,
+        [
+            "--api-key=12",
+            "ci-scan",
+            "run",
+            "--scan-profile=source_code_deep_scan",
+            "--tokens=500",
+            "link",
+            "--url=https://example.com",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The source_code_deep_scan profile is only supported for repository assets."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+def testRunScan_whenNonDeepNonRepositoryAssetHasPaymentOption_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
+    )
+
+    result = CliRunner().invoke(
+        rootcli.rootcli,
+        [
+            "--api-key=12",
+            "ci-scan",
+            "run",
+            "--scan-profile=full_web_scan",
+            "--tokens=500",
+            "link",
+            "--url=https://example.com",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The --tokens, --ai-provider-api-key-id and --max-risk options are only supported for repository assets."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
