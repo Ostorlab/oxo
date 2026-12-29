@@ -25,7 +25,7 @@ def _strip_ansi(text: str) -> str:
 
 def _normalize_output(text: str) -> str:
     """Strip ANSI escape sequences and the line wrapping of the console."""
-    return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", text).split())
+    return " ".join(_strip_ansi(text).split())
 
 
 def testRunScanCLI_WhenApiKeyIsMissing_ShowError(mocker: plugin.MockerFixture) -> None:
