@@ -566,3 +566,76 @@ def testRepositoryScan_whenNonDeepProfileHasPaymentOption_shouldExitWithoutCreat
         in _normalize_output(result.output)
     )
     assert execute.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("option", "variable"),
+    [
+        ("--excluded-file", "excludedFilePaths"),
+        ("--included-file", "includedFilePaths"),
+    ],
+)
+def testRepositoryScan_whenFileFilterProvided_shouldSendFilePaths(
+    mocker: plugin.MockerFixture, option: str, variable: str
+) -> None:
+    execute = mocker.patch(
+        EXECUTE_PATH, side_effect=[_repositories_result(REPOSITORY), SCAN_CREATED]
+    )
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+        f"{option}=tests/**",
+        f"{option}=docs/my file.py",
+    )
+
+    assert result.exit_code == 0, result.output
+    create_variables = json.loads(execute.call_args_list[1].args[0].data["variables"])
+    assert create_variables[variable] == ["tests/**", "docs/my file.py"]
+
+
+def testRepositoryScan_whenExcludedAndIncludedFilesBothProvided_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(EXECUTE_PATH)
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+        "--excluded-file=tests/**",
+        "--included-file=src/**",
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "Choose either --excluded-file or --included-file, not both."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
+def testRepositoryScan_whenFileFiltersOmitted_shouldNotSendFilePaths(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        EXECUTE_PATH, side_effect=[_repositories_result(REPOSITORY), SCAN_CREATED]
+    )
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 0, result.output
+    create_variables = json.loads(execute.call_args_list[1].args[0].data["variables"])
+    assert "excludedFilePaths" not in create_variables
+    assert "includedFilePaths" not in create_variables
