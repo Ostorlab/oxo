@@ -100,7 +100,7 @@ def _get_scan_source(ctx: click.core.Context) -> scan_create_api.ScanSource | No
 @click.option(
     "--included-file",
     "included_files",
-    help="Path or glob pattern, from the root of the repository, of the only files that should be processed, for example `src/**`. Ignored when --excluded-file is set. Repeat the option for several files.",
+    help="Path or glob pattern, from the root of the repository, of the only files that should be processed, for example `src/**`. Cannot be used with --excluded-file. Repeat the option for several files.",
     required=False,
     multiple=True,
 )
@@ -117,6 +117,9 @@ def repository(
     ci_logger = cast(logger.Logger, ctx.obj["ci_logger"])
     if (commit is None) == (branch is None):
         ci_logger.error("Set exactly one of --commit or --branch.")
+        raise click.exceptions.Exit(2)
+    if len(excluded_files) > 0 and len(included_files) > 0:
+        ci_logger.error("Choose either --excluded-file or --included-file, not both.")
         raise click.exceptions.Exit(2)
 
     scan_profile = ctx.obj["scan_profile"]
