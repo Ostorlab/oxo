@@ -34,6 +34,8 @@ SCAN_PROGRESS_FINISHED = frozenset(
     [SCAN_PROGRESS_DONE, SCAN_PROGRESS_ERROR, SCAN_PROGRESS_STOPPED]
 )
 
+REPOSITORY_ONLY_SCAN_PROFILES = frozenset(["source_code_deep_scan", "iac_scan"])
+
 CI_LOGGER: dict[str, Callable[[], logger.Logger]] = {
     "console": console_logger.Logger,
     "github": github_logger.Logger,
@@ -321,9 +323,9 @@ def run(
     has_payment_options = (
         tokens is not None or ai_provider_api_key_id is not None or max_risk is not None
     )
-    if scan_profile == "source_code_deep_scan" and is_repository_command is False:
+    if scan_profile in REPOSITORY_ONLY_SCAN_PROFILES and is_repository_command is False:
         ci_logger.error(
-            "The source_code_deep_scan profile is only supported for repository assets."
+            f"The {scan_profile} profile is only supported for repository assets."
         )
         raise click.exceptions.Exit(2)
     if is_repository_command is True:
