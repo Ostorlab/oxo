@@ -74,6 +74,7 @@ SCAN_PROFILES = {
     "full_web_scan": "Full Web Scan",
     "source_code_fast_scan": "Source Code Fast Scan",
     "source_code_deep_scan": "Source Code Deep Agentic Scan",
+    "iac_scan": "Infrastructure as Code Scan",
     # aliases
     "fast": "Fast Scan",
     "full": "Full Scan",

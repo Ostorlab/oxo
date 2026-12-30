@@ -919,6 +919,33 @@ def testRunScanCLI_withMismatchedNamedPrompts_showsError(
     assert isinstance(result.exception, BaseException)
 
 
+def testRunScan_whenIacProfileWithNonRepositoryAsset_shouldExitWithoutCreatingScan(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        "ostorlab.apis.runners.authenticated_runner.AuthenticatedAPIRunner.execute"
+    )
+
+    result = CliRunner().invoke(
+        rootcli.rootcli,
+        [
+            "--api-key=12",
+            "ci-scan",
+            "run",
+            "--scan-profile=iac_scan",
+            "link",
+            "--url=https://example.com",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert (
+        "The iac_scan profile is only supported for repository assets."
+        in _normalize_output(result.output)
+    )
+    assert execute.call_count == 0
+
+
 def testRunScan_whenDeepProfileWithNonRepositoryAsset_shouldExitWithoutCreatingScan(
     mocker: plugin.MockerFixture,
 ) -> None:
