@@ -6,6 +6,7 @@ targets a repository reference instead of an uploaded file.
 
 import dataclasses
 import json
+from collections.abc import Sequence
 
 from ostorlab.apis import request
 from ostorlab.apis import scan_create
@@ -92,6 +93,8 @@ class CreateSourceCodeScanAPIRequest(request.APIRequest):
         tokens: int | None = None,
         ai_provider_api_key_id: int | None = None,
         max_risk: int | None = None,
+        excluded_file_paths: Sequence[str] = (),
+        included_file_paths: Sequence[str] = (),
     ) -> None:
         self._repository = repository
         self._scan_profile = scan_profile
@@ -102,6 +105,8 @@ class CreateSourceCodeScanAPIRequest(request.APIRequest):
         self._tokens = tokens
         self._ai_provider_api_key_id = ai_provider_api_key_id
         self._max_risk = max_risk
+        self._excluded_file_paths = excluded_file_paths
+        self._included_file_paths = included_file_paths
 
     @property
     def query(self) -> str:
@@ -136,6 +141,12 @@ class CreateSourceCodeScanAPIRequest(request.APIRequest):
         if self._max_risk is not None:
             variable_definitions.append("$maxRisk: Int")
             arguments.append("maxRisk: $maxRisk")
+        if len(self._excluded_file_paths) > 0:
+            variable_definitions.append("$excludedFilePaths: [String!]")
+            arguments.append("excludedFilePaths: $excludedFilePaths")
+        if len(self._included_file_paths) > 0:
+            variable_definitions.append("$includedFilePaths: [String!]")
+            arguments.append("includedFilePaths: $includedFilePaths")
         return f"""
 mutation SourceCodeScan({", ".join(variable_definitions)}) {{
   createSourceCodeScan({", ".join(arguments)}) {{
@@ -182,4 +193,8 @@ mutation SourceCodeScan({", ".join(variable_definitions)}) {{
             }
         if self._max_risk is not None:
             variables["maxRisk"] = self._max_risk
+        if len(self._excluded_file_paths) > 0:
+            variables["excludedFilePaths"] = list(self._excluded_file_paths)
+        if len(self._included_file_paths) > 0:
+            variables["includedFilePaths"] = list(self._included_file_paths)
         return {"query": self.query, "variables": json.dumps(variables)}

@@ -159,3 +159,42 @@ def testCreateSourceCodeScanAPIRequest_whenAiProviderApiKeyProvided_shouldSendKe
     assert variables["aiProviderApiKeys"] == {"allAiProviderApiKeyId": 42}
     assert variables["maxRisk"] == 10
     assert "tokens" not in variables
+
+
+def testCreateSourceCodeScanAPIRequest_whenFileFiltersProvided_shouldSendFilePaths() -> (
+    None
+):
+    api_request = source_code_scan_create.CreateSourceCodeScanAPIRequest(
+        repository=REPOSITORY,
+        scan_profile="Source Code Fast Scan",
+        commit_hash="0123abcd",
+        excluded_file_paths=("tests/**", "src/app.py"),
+        included_file_paths=("src/**",),
+    )
+
+    data = api_request.data
+    variables = json.loads(data["variables"])
+
+    assert "$excludedFilePaths: [String!]" in data["query"]
+    assert "excludedFilePaths: $excludedFilePaths" in data["query"]
+    assert "$includedFilePaths: [String!]" in data["query"]
+    assert "includedFilePaths: $includedFilePaths" in data["query"]
+    assert variables["excludedFilePaths"] == ["tests/**", "src/app.py"]
+    assert variables["includedFilePaths"] == ["src/**"]
+
+
+def testCreateSourceCodeScanAPIRequest_whenFileFiltersOmitted_shouldNotSendFilePaths() -> (
+    None
+):
+    api_request = source_code_scan_create.CreateSourceCodeScanAPIRequest(
+        repository=REPOSITORY,
+        scan_profile="Source Code Fast Scan",
+        commit_hash="0123abcd",
+    )
+
+    data = api_request.data
+    variables = json.loads(data["variables"])
+
+    assert "FilePaths" not in data["query"]
+    assert "excludedFilePaths" not in variables
+    assert "includedFilePaths" not in variables

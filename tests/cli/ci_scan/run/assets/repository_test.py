@@ -566,3 +566,48 @@ def testRepositoryScan_whenNonDeepProfileHasPaymentOption_shouldExitWithoutCreat
         in _normalize_output(result.output)
     )
     assert execute.call_count == 0
+
+
+def testRepositoryScan_whenFileFiltersProvided_shouldSendFilePaths(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        EXECUTE_PATH, side_effect=[_repositories_result(REPOSITORY), SCAN_CREATED]
+    )
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+        "--excluded-file=tests/**",
+        "--excluded-file=docs/my file.py",
+        "--included-file=src/**",
+    )
+
+    assert result.exit_code == 0, result.output
+    create_variables = json.loads(execute.call_args_list[1].args[0].data["variables"])
+    assert create_variables["excludedFilePaths"] == ["tests/**", "docs/my file.py"]
+    assert create_variables["includedFilePaths"] == ["src/**"]
+
+
+def testRepositoryScan_whenFileFiltersOmitted_shouldNotSendFilePaths(
+    mocker: plugin.MockerFixture,
+) -> None:
+    execute = mocker.patch(
+        EXECUTE_PATH, side_effect=[_repositories_result(REPOSITORY), SCAN_CREATED]
+    )
+
+    result = _invoke(
+        "--scan-profile=source_code_fast_scan",
+        "--title=CI scan",
+        "repository",
+        "--full-name=acme/demo",
+        "--commit=0123abcd",
+    )
+
+    assert result.exit_code == 0, result.output
+    create_variables = json.loads(execute.call_args_list[1].args[0].data["variables"])
+    assert "excludedFilePaths" not in create_variables
+    assert "includedFilePaths" not in create_variables
