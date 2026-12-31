@@ -1,5 +1,7 @@
 """Unit test for strings utils module."""
 
+import json
+
 import pytest
 
 from ostorlab.utils import strings
@@ -68,3 +70,53 @@ def testToString_whenObjectIsNotStringOrBytes_returnsObject() -> None:
     assert '"a": 123' in result
     assert '"b": true' in result
     assert '"c": null' in result
+
+
+def testFormatDict_whenLinkHasCredentials_hidesThemAndKeepsTheOtherFields() -> None:
+    """Tests that credentials, header, cookie and local storage values are hidden at any depth."""
+    data = {
+        "url": "https://example.com/login",
+        "extra_headers": [{"name": "Authorization", "value": "header-secret"}],
+        "cookies": [{"name": "session", "value": "cookie-secret"}],
+        "localstorage_items": [{"key": "token", "value": "storage-secret"}],
+        "composed_credential": {
+            "basic_credential": {"login": "admin", "password": "basic-secret"},
+            "script_credential": {"script": "type('script-secret')"},
+        },
+        "parent": {
+            "form_credential": {"login": "user", "password": "parent-secret"},
+        },
+    }
+
+    result = strings.format_dict(data)
+
+    assert "secret" not in result
+    assert json.loads(result) == {
+        "url": "https://example.com/login",
+        "extra_headers": [{"name": "Authorization", "value": "<hidden>"}],
+        "cookies": [{"name": "session", "value": "<hidden>"}],
+        "localstorage_items": [{"key": "token", "value": "<hidden>"}],
+        "composed_credential": {
+            "basic_credential": {"login": "admin", "password": "<hidden>"},
+            "script_credential": {"script": "<hidden>"},
+        },
+        "parent": {"form_credential": {"login": "user", "password": "<hidden>"}},
+    }
+
+
+def testFormatDict_whenDeviceHasCredentials_hidesThem() -> None:
+    """Tests that the credentials of a device and its session token are hidden."""
+    data = {
+        "device_id": "device-1",
+        "device_credentials": {
+            "login_password": {"username": "root", "password": "device-secret"}
+        },
+        "device_relay_credentials": {"ssh_key": {"private_key": "key-secret"}},
+        "device_session_token": "token-secret",
+    }
+
+    result = strings.format_dict(data)
+
+    assert "secret" not in result
+    assert '"device-1"' in result
+    assert '"root"' in result

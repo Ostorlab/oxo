@@ -519,6 +519,44 @@ def testProcessMessage_whenExceptionRaised_shouldLogErrorWithMessageAndSystemLoa
     assert "Hello, can you hear me?" in logger_error.call_args_list[2][0][2]
 
 
+def testProcessMessage_whenExceptionRaised_shouldNotLogTheCredentialsOfTheMessage(
+    agent_run_mock: agent_testing.AgentRunInstance,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The logged message keeps its URL, and hides its password and header values."""
+
+    class TestAgent(agent.Agent):
+        """Agent that fails on every message."""
+
+        def process(self, message: agent_message.Message) -> None:
+            raise ValueError("some error")
+
+    test_agent = TestAgent(
+        agent_definition=agent_definitions.AgentDefinition(name="agentX"),
+        agent_settings=runtime_definitions.AgentSettings(key="some_key"),
+    )
+    link_message = agent_message.Message.from_data(
+        "v3.asset.link",
+        {
+            "url": "https://example.com/login",
+            "method": "GET",
+            "extra_headers": [{"name": "Authorization", "value": "header-secret"}],
+            "form_credential": {"login": "user", "password": "form-secret"},
+        },
+    )
+    control_message = agent_message.Message.from_data(
+        "v3.control",
+        {"control": {"agents": ["agentY"]}, "message": link_message.raw},
+    )
+
+    with caplog.at_level("INFO"):
+        test_agent.process_message(f"v3.asset.link.{uuid.uuid4()}", control_message.raw)
+
+    assert "https://example.com/login" in caplog.text
+    assert "header-secret" not in caplog.text
+    assert "form-secret" not in caplog.text
+
+
 def testProcessMessage_whenExceptionRaisedAndPsutilNotAvailable_shouldLogErrorWithMessageAndNoSystemLoad(
     agent_run_mock: agent_testing.AgentRunInstance,
     mocker: plugin.MockerFixture,
