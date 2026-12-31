@@ -1,7 +1,11 @@
 """Unittest for agent runtime."""
 
+import re
+from typing import Any
+
 import docker
 import pytest
+from docker.types import services as docker_services
 from pytest_mock import plugin
 
 import ostorlab
@@ -333,7 +337,95 @@ def testCreateAgentService_whenServiceNameProvidedInAgentDefinition_serviceCreat
     assert kwargs["mounts"] == ["settings_mount1"]
     assert kwargs["endpoint_spec"]["Ports"][0]["PublishedPort"] == 30000
     assert kwargs["restart_policy"]["Condition"] == "on-failure"
-    assert kwargs["name"] == "custom_service_name"
+    assert re.fullmatch(r"custom_service_name_42_\d{1,4}", kwargs["name"]) is not None
+    assert kwargs["networks"] == [
+        docker_services.NetworkAttachmentConfig(
+            target="test", aliases=["custom_service_name"]
+        )
+    ]
+
+
+def _create_agent_service(
+    mocker: plugin.MockerFixture, service_name: str | None, universe: str
+) -> dict[str, Any]:
+    """Create the service of an agent in a universe and return the arguments given to Docker."""
+    mocker.patch(
+        "ostorlab.runtimes.local.agent_runtime.AgentRuntime.create_agent_definition_from_label",
+        return_value=agent_definitions.AgentDefinition(
+            name="crawler", service_name=service_name
+        ),
+    )
+    mocker.patch.object(
+        ostorlab.runtimes.definitions.AgentSettings,
+        "container_image",
+        property(container_name_mock),
+    )
+    mocker.patch(
+        "ostorlab.runtimes.local.agent_runtime.AgentRuntime.update_agent_settings"
+    )
+    mocker.patch(
+        "ostorlab.runtimes.local.agent_runtime.AgentRuntime.create_settings_config"
+    )
+    mocker.patch(
+        "ostorlab.runtimes.local.agent_runtime.AgentRuntime.create_definition_config"
+    )
+    docker_client = mocker.MagicMock(spec=docker.DockerClient)
+    runtime_agent = agent_runtime.AgentRuntime(
+        definitions.AgentSettings(key="agent/ostorlab/crawler"),
+        universe,
+        docker_client,
+        mq_service=None,
+        redis_service=None,
+        jaeger_service=None,
+    )
+
+    runtime_agent.create_agent_service(network_name=f"network_{universe}")
+
+    kwargs: dict[str, Any] = docker_client.services.create.call_args.kwargs
+    return kwargs
+
+
+def testCreateAgentService_whenTwoUniversesRunTheSameNamedAgent_servicesHaveDifferentNamesAndTheSameAlias(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """Two universes of a host can run the same named agent, each one reaching its own by the configured name."""
+    first = _create_agent_service(mocker, service_name="crawler", universe="511615")
+    second = _create_agent_service(mocker, service_name="crawler", universe="511616")
+
+    assert re.fullmatch(r"crawler_511615_\d{1,4}", first["name"]) is not None
+    assert re.fullmatch(r"crawler_511616_\d{1,4}", second["name"]) is not None
+    assert first["networks"] == [
+        docker_services.NetworkAttachmentConfig(
+            target="network_511615", aliases=["crawler"]
+        )
+    ]
+    assert second["networks"] == [
+        docker_services.NetworkAttachmentConfig(
+            target="network_511616", aliases=["crawler"]
+        )
+    ]
+
+
+def testCreateAgentService_whenServiceNameHasTheMaximumLength_shortensTheNameAndKeepsTheFullAlias(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """The Docker name is shortened to the maximum length, and the alias stays the configured name."""
+    service_name = "c" * agent_runtime.MAX_SERVICE_NAME_LEN
+
+    kwargs = _create_agent_service(mocker, service_name=service_name, universe="511615")
+
+    assert re.fullmatch(r"c+_\d{1,4}", kwargs["name"]) is not None
+    assert len(kwargs["name"]) == agent_runtime.MAX_SERVICE_NAME_LEN
+    assert kwargs["networks"][0]["Aliases"] == [service_name]
+
+
+def testCreateAgentService_whenAgentHasNoServiceName_attachesTheNetworkWithoutAlias(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """An agent without a configured service name is not reachable by a fixed name."""
+    kwargs = _create_agent_service(mocker, service_name=None, universe="511615")
+
+    assert kwargs["networks"] == ["network_511615"]
 
 
 def testCreateAgentService_whenServiceNameProvidedInAgentDefinitionAndTooLong_raiseServiceNameTooLongException(
@@ -450,7 +542,10 @@ def testCreateAgentService_whenServiceNameProvidedInAgentSettings_overridesAgent
     runtime_agent.create_agent_service(network_name="test", extra_configs=[])
 
     kwargs = create_service_mock.call_args.kwargs
-    assert kwargs["name"] == "crawler_bus"
+    assert re.fullmatch(r"crawler_bus_42_\d{1,4}", kwargs["name"]) is not None
+    assert kwargs["networks"] == [
+        docker_services.NetworkAttachmentConfig(target="test", aliases=["crawler_bus"])
+    ]
 
 
 def testCreateAgentService_whenNoExplicitServiceName_serviceKeyLabelIsAgentName(
@@ -554,7 +649,7 @@ def testCreateAgentService_whenGroupServiceName_queueNameLabelIsGroupServiceName
     runtime_agent.create_agent_service(network_name="test", extra_configs=[])
 
     kwargs = create_service_mock.call_args.kwargs
-    assert kwargs["name"] == "crawler_bus"
+    assert re.fullmatch(r"crawler_bus_42_\d{1,4}", kwargs["name"]) is not None
     assert kwargs["labels"]["ostorlab.queue_name"] == "crawler_bus"
 
 
@@ -607,7 +702,7 @@ def testCreateAgentService_whenDefinitionServiceNameDiffersFromName_queueNameLab
     runtime_agent.create_agent_service(network_name="test", extra_configs=[])
 
     kwargs = create_service_mock.call_args.kwargs
-    assert kwargs["name"] == "example_service"
+    assert re.fullmatch(r"example_service_42_\d{1,4}", kwargs["name"]) is not None
     assert kwargs["labels"]["ostorlab.queue_name"] == "example_agent"
 
 
