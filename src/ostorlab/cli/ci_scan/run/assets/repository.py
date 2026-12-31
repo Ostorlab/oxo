@@ -4,6 +4,7 @@ This module resolves a repository reachable through the source code integrations
 the create source code scan API. The platform fetches the code itself, so nothing is uploaded from the CI.
 """
 
+from collections.abc import Sequence
 from typing import Any
 from typing import cast
 
@@ -89,19 +90,44 @@ def _get_scan_source(ctx: click.core.Context) -> scan_create_api.ScanSource | No
     required=False,
     default=None,
 )
+@click.option(
+    "--excluded-file",
+    "excluded_files",
+    help="Path or glob pattern, from the root of the repository, of files that should not be processed, for example `tests/**`. Repeat the option for several files.",
+    required=False,
+    multiple=True,
+)
+@click.option(
+    "--included-file",
+    "included_files",
+    help="Path or glob pattern, from the root of the repository, of the only files that should be processed, for example `src/**`. Cannot be used with --excluded-file. Repeat the option for several files.",
+    required=False,
+    multiple=True,
+)
 @click.pass_context
 def repository(
-    ctx: click.core.Context, full_name: str, commit: str | None, branch: str | None
+    ctx: click.core.Context,
+    full_name: str,
+    commit: str | None,
+    branch: str | None,
+    excluded_files: Sequence[str],
+    included_files: Sequence[str],
 ) -> None:
     """Run a source code scan of a repository reachable through a source code integration."""
     ci_logger = cast(logger.Logger, ctx.obj["ci_logger"])
     if (commit is None) == (branch is None):
         ci_logger.error("Set exactly one of --commit or --branch.")
         raise click.exceptions.Exit(2)
+    if len(excluded_files) > 0 and len(included_files) > 0:
+        ci_logger.error("Choose either --excluded-file or --included-file, not both.")
+        raise click.exceptions.Exit(2)
 
     scan_profile = ctx.obj["scan_profile"]
     title = ctx.obj["title"]
     break_on_risk_rating = ctx.obj["break_on_risk_rating"]
+    tokens = ctx.obj["tokens"]
+    ai_provider_api_key_id = ctx.obj["ai_provider_api_key_id"]
+    max_risk = ctx.obj["max_risk"]
     runner = authenticated_runner.AuthenticatedAPIRunner(api_key=ctx.obj["api_key"])
     try:
         scan_result = runner.execute(
@@ -112,6 +138,11 @@ def repository(
                 commit_hash=commit,
                 branch_name=branch,
                 scan_source=_get_scan_source(ctx),
+                tokens=tokens,
+                ai_provider_api_key_id=ai_provider_api_key_id,
+                max_risk=max_risk,
+                excluded_file_paths=excluded_files,
+                included_file_paths=included_files,
             )
         )
         scan_id = cast(

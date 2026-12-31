@@ -6,6 +6,7 @@ targets a repository reference instead of an uploaded file.
 
 import dataclasses
 import json
+from collections.abc import Sequence
 
 from ostorlab.apis import request
 from ostorlab.apis import scan_create
@@ -89,6 +90,11 @@ class CreateSourceCodeScanAPIRequest(request.APIRequest):
         commit_hash: str | None = None,
         branch_name: str | None = None,
         scan_source: scan_create.ScanSource | None = None,
+        tokens: int | None = None,
+        ai_provider_api_key_id: int | None = None,
+        max_risk: int | None = None,
+        excluded_file_paths: Sequence[str] = (),
+        included_file_paths: Sequence[str] = (),
     ) -> None:
         self._repository = repository
         self._scan_profile = scan_profile
@@ -96,6 +102,11 @@ class CreateSourceCodeScanAPIRequest(request.APIRequest):
         self._commit_hash = commit_hash
         self._branch_name = branch_name
         self._scan_source = scan_source
+        self._tokens = tokens
+        self._ai_provider_api_key_id = ai_provider_api_key_id
+        self._max_risk = max_risk
+        self._excluded_file_paths = excluded_file_paths
+        self._included_file_paths = included_file_paths
 
     @property
     def query(self) -> str:
@@ -104,24 +115,46 @@ class CreateSourceCodeScanAPIRequest(request.APIRequest):
         Returns:
             The query to create a source code scan.
         """
-        if self._scan_source is None:
-            return """
-mutation SourceCodeScan($repository: RepositoryInputType!, $scanProfile: String, $title: String, $commitHash: String, $branchName: String) {
-  createSourceCodeScan(repository: $repository, scanProfile: $scanProfile, title: $title, commitHash: $commitHash, branchName: $branchName) {
-    scan {
+        variable_definitions = [
+            "$repository: RepositoryInputType!",
+            "$scanProfile: String",
+            "$title: String",
+            "$commitHash: String",
+            "$branchName: String",
+        ]
+        arguments = [
+            "repository: $repository",
+            "scanProfile: $scanProfile",
+            "title: $title",
+            "commitHash: $commitHash",
+            "branchName: $branchName",
+        ]
+        if self._scan_source is not None:
+            variable_definitions.append("$scanSource: ScanSourceInputType")
+            arguments.append("scanSource: $scanSource")
+        if self._tokens is not None:
+            variable_definitions.append("$tokens: Int")
+            arguments.append("tokens: $tokens")
+        if self._ai_provider_api_key_id is not None:
+            variable_definitions.append("$aiProviderApiKeys: AIKeyInputType")
+            arguments.append("aiProviderApiKeys: $aiProviderApiKeys")
+        if self._max_risk is not None:
+            variable_definitions.append("$maxRisk: Int")
+            arguments.append("maxRisk: $maxRisk")
+        if len(self._excluded_file_paths) > 0:
+            variable_definitions.append("$excludedFilePaths: [String!]")
+            arguments.append("excludedFilePaths: $excludedFilePaths")
+        if len(self._included_file_paths) > 0:
+            variable_definitions.append("$includedFilePaths: [String!]")
+            arguments.append("includedFilePaths: $includedFilePaths")
+        return f"""
+mutation SourceCodeScan({", ".join(variable_definitions)}) {{
+  createSourceCodeScan({", ".join(arguments)}) {{
+    scan {{
       id
-    }
-  }
-}
-        """
-        return """
-mutation SourceCodeScan($repository: RepositoryInputType!, $scanProfile: String, $title: String, $commitHash: String, $branchName: String, $scanSource: ScanSourceInputType) {
-  createSourceCodeScan(repository: $repository, scanProfile: $scanProfile, title: $title, commitHash: $commitHash, branchName: $branchName, scanSource: $scanSource) {
-    scan {
-      id
-    }
-  }
-}
+    }}
+  }}
+}}
         """
 
     @property
@@ -152,4 +185,16 @@ mutation SourceCodeScan($repository: RepositoryInputType!, $scanProfile: String,
                 "prNumber": self._scan_source.pr_number,
                 "branch": self._scan_source.branch,
             }
+        if self._tokens is not None:
+            variables["tokens"] = self._tokens
+        if self._ai_provider_api_key_id is not None:
+            variables["aiProviderApiKeys"] = {
+                "allAiProviderApiKeyId": self._ai_provider_api_key_id
+            }
+        if self._max_risk is not None:
+            variables["maxRisk"] = self._max_risk
+        if len(self._excluded_file_paths) > 0:
+            variables["excludedFilePaths"] = list(self._excluded_file_paths)
+        if len(self._included_file_paths) > 0:
+            variables["includedFilePaths"] = list(self._included_file_paths)
         return {"query": self.query, "variables": json.dumps(variables)}
