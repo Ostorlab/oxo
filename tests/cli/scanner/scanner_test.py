@@ -13,7 +13,9 @@ from typing import cast
 
 import httpx
 import pytest
+import requests
 from click import testing as click_testing
+from docker import errors as docker_errors
 from google.cloud import logging as gcp_logging
 from google.cloud.logging import handlers as gcp_logging_handlers
 from pytest_mock import plugin
@@ -235,6 +237,74 @@ def testScannerCommandInvocation_whenApiKeyProvided_passesItToStateReporter(
         reporting_engine_api_key="reporting-engine-api-key",
         api_url=None,
     )
+
+
+def _report_scanner_ip(mocker: plugin.MockerFixture) -> str:
+    """The IP address the scanner command gives to the state reporter, on a host name resolving to 10.0.1.5."""
+    mocker.patch("socket.gethostbyname", return_value="10.0.1.5")
+    mocker.patch.object(scanner_cli, "_configure_file_logging")
+    mocker.patch("ostorlab.cli.scanner.scanner.start_scanner")
+    state_reporter_mock = mocker.patch(
+        "ostorlab.cli.scanner.scanner.scanner_state_reporter.ScannerStateReporter"
+    )
+
+    click_testing.CliRunner().invoke(
+        rootcli.rootcli,
+        ["scanner", "--no-daemon", "--scanner-id", "11226DS"],
+    )
+
+    return cast(str, state_reporter_mock.call_args.kwargs["ip"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
+def testScannerCommandInvocation_whenDockerIsInASwarm_reportsTheNodeAddress(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """In a container, the host name resolves to the container, the swarm knows the address of the machine."""
+    docker_mock = mocker.patch("docker.from_env")
+    docker_mock.return_value.info.return_value = {"Swarm": {"NodeAddr": "192.168.1.20"}}
+
+    assert _report_scanner_ip(mocker) == "192.168.1.20"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
+def testScannerCommandInvocation_whenDockerIsNotInASwarm_reportsTheHostNameAddress(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """Docker reports an empty node address outside a swarm."""
+    docker_mock = mocker.patch("docker.from_env")
+    docker_mock.return_value.info.return_value = {
+        "Swarm": {"LocalNodeState": "inactive", "NodeAddr": ""}
+    }
+
+    assert _report_scanner_ip(mocker) == "10.0.1.5"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
+@pytest.mark.parametrize(
+    "error",
+    [docker_errors.DockerException(), requests.exceptions.ConnectionError()],
+)
+def testScannerCommandInvocation_whenDockerIsUnreachable_reportsTheHostNameAddress(
+    mocker: plugin.MockerFixture, error: Exception
+) -> None:
+    """The scanner starts when the Docker daemon does not answer."""
+    docker_mock = mocker.patch("docker.from_env")
+    docker_mock.return_value.info.side_effect = error
+
+    assert _report_scanner_ip(mocker) == "10.0.1.5"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
+@pytest.mark.parametrize("node_address", ["127.0.0.1", "0.0.0.0"])
+def testScannerCommandInvocation_whenNodeAddressIsNotTheMachines_reportsTheHostNameAddress(
+    mocker: plugin.MockerFixture, node_address: str
+) -> None:
+    """A swarm advertised on the loopback or on no address says nothing about the machine."""
+    docker_mock = mocker.patch("docker.from_env")
+    docker_mock.return_value.info.return_value = {"Swarm": {"NodeAddr": node_address}}
+
+    assert _report_scanner_ip(mocker) == "10.0.1.5"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
