@@ -374,6 +374,10 @@ class AgentRuntime:
     ) -> docker.models.services.Service:
         """Create the docker agent service with proper configs and policies.
 
+        Swarm service names are unique on the whole host, and several universes can run on it: every name ends with the
+        universe and a random number. A configured service name stays the alias of the service on the private network of
+        the universe, where the other agents reach it by that name.
+
         Args:
             replicas:  number of replicas to create
             network_name: network name to attach the service to.
@@ -430,23 +434,29 @@ class AgentRuntime:
                 raise ServiceNameTooLong(
                     f'service name "{service_name}" exceeds max length of {MAX_SERVICE_NAME_LEN}'
                 )
-            docker_service_name = service_name
+            base_name = service_name
+            network: str | docker_types_services.NetworkAttachmentConfig = (
+                docker_types_services.NetworkAttachmentConfig(
+                    target=network_name, aliases=[service_name]
+                )
+            )
         else:
-            base_service_name = (
+            base_name = (
                 typing.cast(str, self.agent.container_image)
                 .split(":")[0]
                 .replace(".", "")
-                + "_"
-                + typing.cast(str, self.runtime_name)
             )
-            random_suffix = "_" + str(random.randrange(0, 9999))
-            if len(base_service_name) + len(random_suffix) <= MAX_SERVICE_NAME_LEN:
-                docker_service_name = base_service_name + random_suffix
-            else:
-                docker_service_name = (
-                    base_service_name[: MAX_SERVICE_NAME_LEN - len(random_suffix)]
-                    + random_suffix
-                )
+            network = network_name
+
+        base_service_name = f"{base_name}_{self.runtime_name}"
+        random_suffix = "_" + str(random.randrange(0, 9999))
+        if len(base_service_name) + len(random_suffix) <= MAX_SERVICE_NAME_LEN:
+            docker_service_name = base_service_name + random_suffix
+        else:
+            docker_service_name = (
+                base_service_name[: MAX_SERVICE_NAME_LEN - len(random_suffix)]
+                + random_suffix
+            )
 
         # `Resources` is built as a plain dict rather than with `docker_types_services.Resources`,
         # which has no parameter for `MemorySwappiness`. Swarm defaults that field when it is
@@ -471,7 +481,7 @@ class AgentRuntime:
             self._docker_client.services.create,
         )(
             image=self.agent.container_image,
-            networks=[network_name],
+            networks=[network],
             env=env,
             name=docker_service_name,
             restart_policy=docker_types_services.RestartPolicy(
