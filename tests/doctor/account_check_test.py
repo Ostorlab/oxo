@@ -13,16 +13,29 @@ from ostorlab.doctor import check
 from ostorlab.doctor import network
 
 _RUNNER = "ostorlab.doctor.account_check.authenticated_runner.AuthenticatedAPIRunner"
+_SCANNER_RUNNER = "ostorlab.doctor.account_check.scanner_runner.ScannerAPIRunner"
 CONTEXT = check.Context(api_key="key", scanner_id="scanner-uuid")
+_CAN_RUN = {
+    "data": {
+        "scanners": {
+            "scanners": [{"name": "scanner-1", "config": {"apiKey": "scanner-secret"}}]
+        }
+    }
+}
+
+
+# The real one: the doctor tests mock it so that no test waits on the network.
+_FIND_UNREACHABLE_API = account_check.find_unreachable_api
 
 
 @pytest.fixture(autouse=True)
-def _mock_api_probe(mocker: plugin.MockerFixture) -> None:
-    """The API answers, unless a test says otherwise: no real network in unit tests."""
-    mocker.patch(
-        "ostorlab.doctor.account_check.network.probe_from_host",
-        side_effect=lambda url: network.ProbeResult(url=url, reachable=True),
-    )
+def _scanning_engine(mocker: plugin.MockerFixture) -> Any:
+    """By default the scanning engine knows the scanner key as the scanner of CONTEXT."""
+    runner = mocker.patch(_SCANNER_RUNNER)
+    runner.return_value.execute.return_value = {
+        "data": {"currentScanner": {"scannerId": "SCANNER-UUID"}}
+    }
+    return runner
 
 
 def _mock_response(mocker: plugin.MockerFixture, response: Any) -> None:
@@ -183,6 +196,119 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
     assert result.summary == "scanner scanner-uuid not found"
 
 
+def testCheckAccount_whenTheScanningEngineKnowsTheKey_saysTheScannerIsRegistered(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+
+    result = account_check.check_account(
+        check.Context(
+            api_key="key",
+            scanner_id="scanner-uuid",
+            scanner_url="https://scanner.example.com/graphql",
+        )
+    )
+
+    assert result is not None
+    assert result.status == check.Status.OK
+    assert (
+        result.summary == "scanner scanner-1 is registered and its API key can run it"
+    )
+    _scanning_engine.assert_called_once_with(
+        api_key="scanner-secret",
+        endpoint="https://scanner.example.com/graphql",
+    )
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def testCheckAccount_whenTheScanningEngineRefusesTheKey_returnsError(
+    mocker: plugin.MockerFixture, _scanning_engine: Any, status_code: int
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
+        f"Response status code is {status_code}", status_code=status_code
+    )
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert (
+        result.summary == "scanner scanner-1 is not registered with the scanning engine"
+    )
+    assert "scanner-secret" not in str(result.to_dict())
+
+
+def testCheckAccount_whenTheKeyBelongsToAnotherScanner_returnsError(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.return_value = {
+        "data": {"currentScanner": {"scannerId": "other-uuid"}}
+    }
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert "another scanner" in result.summary
+
+
+def testCheckAccount_whenTheScanningEngineDoesNotKnowTheQuery_staysOk(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
+        'Response errors: Cannot query field "currentScanner" on type "Query".'
+    )
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.OK
+
+
+def testCheckAccount_whenTheScanningEngineIsUnreachable_returnsWarning(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = httpx.ConnectError("down")
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details == ["could not connect to the scanning engine: down"]
+
+
+def testCheckAccount_whenTheScanningEngineDoesNotAnswerTheProbe_returnsWarningWithoutCallingIt(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    mocker.patch(
+        "ostorlab.doctor.account_check.find_unreachable_api",
+        side_effect=lambda url: (
+            "the connection is refused"
+            if url == "https://scanner.example.com/graphql"
+            else None
+        ),
+    )
+    context = check.Context(
+        api_key="key",
+        scanner_id="scanner-uuid",
+        scanner_url="https://scanner.example.com/graphql",
+    )
+
+    result = account_check.check_account(context)
+
+    _scanning_engine.assert_not_called()
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details == [
+        "could not connect to the scanning engine: the connection is refused"
+    ]
+
+
 @pytest.mark.parametrize(
     "error,detail",
     [
@@ -206,11 +332,11 @@ def testCheckAccount_whenTheResponseHasNoScanners_returnsNotFound(
             httpx.LocalProtocolError("Illegal header value b'test-secret '"),
             "the API request is malformed, check the API key",
         ),
-        (httpx.ConnectError(""), "could not connect"),
         (
             httpx.ConnectError("[Errno 111] Connection refused"),
             "the connection is refused",
         ),
+        (httpx.ConnectError(""), "could not connect"),
         (
             ValueError("Unknown scheme for proxy URL URL('ftp://proxy:3128')"),
             "Unknown scheme for proxy URL URL('ftp://proxy:3128')",
@@ -232,12 +358,8 @@ def testCheckAccount_whenTheApiDoesNotAnswer_failsFastWithoutCallingIt(
     mocker: plugin.MockerFixture,
 ) -> None:
     mocker.patch(
-        "ostorlab.doctor.account_check.network.probe_from_host",
-        return_value=network.ProbeResult(
-            url="https://api.ostorlab.co/apis/graphql",
-            reachable=False,
-            error="the connection times out",
-        ),
+        "ostorlab.doctor.account_check.find_unreachable_api",
+        return_value="the connection times out",
     )
     runner = mocker.patch(_RUNNER)
 
@@ -248,6 +370,21 @@ def testCheckAccount_whenTheApiDoesNotAnswer_failsFastWithoutCallingIt(
     assert result.status == check.Status.ERROR
     assert result.summary == "could not read the scanner configuration"
     assert result.details == ["the API does not answer: the connection times out"]
+
+
+def testFindUnreachableApi_whenTheProbeFails_returnsTheReason(
+    mocker: plugin.MockerFixture,
+) -> None:
+    mocker.patch(
+        "ostorlab.doctor.account_check.network.probe_from_host",
+        return_value=network.ProbeResult(
+            url="https://api.example.com", reachable=False, error="refused"
+        ),
+    )
+
+    reason = _FIND_UNREACHABLE_API("https://api.example.com")
+
+    assert reason == "refused"
 
 
 @pytest.mark.parametrize(
@@ -274,6 +411,52 @@ def testCheckAccount_whenTheAnswerIsNotAGraphqlAnswer_returnsUnreadable(
     assert result.details == ["the answer is not a GraphQL answer"]
 
 
+def testCheckAccount_whenTheKeyBelongsToNoScanner_saysTheEngineDoesNotKnowIt(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.return_value = {
+        "data": {"currentScanner": None}
+    }
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.ERROR
+    assert (
+        result.summary
+        == "the scanning engine does not know the scanner key as any scanner"
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        AttributeError("'list' object has no attribute 'get'"),
+        httpx.InvalidURL("Invalid port: 'notaport'"),
+        {"data": {"currentScanner": "blocked"}},
+        {"data": ["blocked"]},
+    ],
+)
+def testCheckAccount_whenTheScanningEngineAnswerIsMangled_returnsWarning(
+    mocker: plugin.MockerFixture, _scanning_engine: Any, answer: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    if isinstance(answer, Exception):
+        _scanning_engine.return_value.execute.side_effect = answer
+    else:
+        _scanning_engine.return_value.execute.return_value = answer
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert (
+        result.summary
+        == "could not confirm the scanner registration with the scanning engine"
+    )
+
+
 def testCheckAccount_whenTheRunnerFailsOnABodyThatIsNotAnObject_returnsUnreadable(
     mocker: plugin.MockerFixture,
 ) -> None:
@@ -284,3 +467,38 @@ def testCheckAccount_whenTheRunnerFailsOnABodyThatIsNotAnObject_returnsUnreadabl
     assert result is not None
     assert result.summary == "could not read the scanner configuration"
     assert result.details == ["the answer is not a GraphQL answer"]
+
+
+@pytest.mark.parametrize(
+    "answer", [{"message": "blocked"}, {}, {"data": {}}, {"data": None}]
+)
+def testCheckAccount_whenTheScanningEngineAnswerHasNoCurrentScanner_returnsWarning(
+    mocker: plugin.MockerFixture, _scanning_engine: Any, answer: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.return_value = answer
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert (
+        result.summary
+        == "could not confirm the scanner registration with the scanning engine"
+    )
+
+
+def testCheckAccount_whenTheScanningEngineAnswersAnErrorPage_showsOnlyTheStatus(
+    mocker: plugin.MockerFixture, _scanning_engine: Any
+) -> None:
+    _mock_response(mocker, _CAN_RUN)
+    _scanning_engine.return_value.execute.side_effect = api_runner.ResponseError(
+        "Response status code is 502: <html><body>Bad gateway</body></html>",
+        status_code=502,
+    )
+
+    result = account_check.check_account(CONTEXT)
+
+    assert result is not None
+    assert result.status == check.Status.WARNING
+    assert result.details == ["the scanning engine answers with an error (HTTP 502)"]
