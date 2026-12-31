@@ -59,6 +59,12 @@ def mock_docker_api_version(
         )
 
 
+@pytest.fixture
+def unreachable_docker(mocker: plugin.MockerFixture) -> None:
+    """Make the creation of a Docker client fail, as on a machine without a Docker daemon."""
+    mocker.patch("docker.from_env", side_effect=docker.errors.DockerException())
+
+
 @pytest.fixture(autouse=True)
 def scans_directory(
     mocker: plugin.MockerFixture, tmp_path: pathlib.Path

@@ -26,6 +26,8 @@ from ostorlab.cli import rootcli
 from ostorlab.cli.scanner import scanner as scanner_cli
 from ostorlab.runtimes import definitions
 
+pytestmark = pytest.mark.usefixtures("unreachable_docker")
+
 _FETCH_RUNNER_TARGET = (
     "ostorlab.cli.scanner.scanner.authenticated_runner.AuthenticatedAPIRunner"
 )
@@ -281,6 +283,16 @@ def testScannerCommandInvocation_whenDockerIsNotInASwarm_reportsTheHostNameAddre
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
+def testScannerCommandInvocation_whenDockerClientCannotBeCreated_reportsTheHostNameAddress(
+    mocker: plugin.MockerFixture,
+) -> None:
+    """The Docker client connects to the daemon when it is created."""
+    mocker.patch("docker.from_env", side_effect=docker_errors.DockerException())
+
+    assert _report_scanner_ip(mocker) == "10.0.1.5"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
 @pytest.mark.parametrize(
     "error",
     [docker_errors.DockerException(), requests.exceptions.ConnectionError()],
@@ -296,11 +308,11 @@ def testScannerCommandInvocation_whenDockerIsUnreachable_reportsTheHostNameAddre
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="does not run on windows")
-@pytest.mark.parametrize("node_address", ["127.0.0.1", "0.0.0.0"])
-def testScannerCommandInvocation_whenNodeAddressIsNotTheMachines_reportsTheHostNameAddress(
-    mocker: plugin.MockerFixture, node_address: str
+@pytest.mark.parametrize("node_address", ["127.0.0.1", "0.0.0.0", "node-1", None])
+def testScannerCommandInvocation_whenNodeAddressIsNotUsable_reportsTheHostNameAddress(
+    mocker: plugin.MockerFixture, node_address: str | None
 ) -> None:
-    """A swarm advertised on the loopback or on no address says nothing about the machine."""
+    """The scanner starts when the swarm has no address that identifies the machine."""
     docker_mock = mocker.patch("docker.from_env")
     docker_mock.return_value.info.return_value = {"Swarm": {"NodeAddr": node_address}}
 

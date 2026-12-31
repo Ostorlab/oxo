@@ -20,13 +20,13 @@ def _get_swarm_node_address() -> str | None:
             swarm = client.info().get("Swarm") or {}
     except (errors.DockerException, requests.exceptions.RequestException):
         return None
-    node_address: str = swarm.get("NodeAddr", "")
-    if node_address == "":
+    try:
+        address = ipaddress.ip_address(swarm.get("NodeAddr", ""))
+    except ValueError:
         return None
-    address = ipaddress.ip_address(node_address)
     if address.is_loopback is True or address.is_unspecified is True:
         return None
-    return node_address
+    return str(address)
 
 
 def get_ip() -> str | None:
